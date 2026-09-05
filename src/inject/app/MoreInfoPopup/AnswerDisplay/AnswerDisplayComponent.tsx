@@ -112,11 +112,15 @@ export const AnswerDisplayComponent: FC<{ id: number }> = ({ id }) => {
                   InputProps={{ sx: { font: t.font } }}
                 />
               ) : (
-                <Typography
-                  sx={{ font: t.font, color: t.text, wordBreak: 'break-word' }}
-                >
-                  {editedAnswer.path.fieldName}
-                </Typography>
+                // Only worth showing when it differs from the panel title,
+                // which it does for a fuzzy match on another question.
+                editedAnswer.path.fieldName !== backend.fieldName && (
+                  <Typography
+                    sx={{ font: t.font, color: t.text, wordBreak: 'break-word' }}
+                  >
+                    {editedAnswer.path.fieldName}
+                  </Typography>
+                )
               )}
               {originalAnswer.matchType && (
                 <Typography sx={{ font: t.fontMeta, color: t.textMuted }}>
@@ -187,8 +191,13 @@ export const AnswerDisplayComponent: FC<{ id: number }> = ({ id }) => {
                 font: t.fontMeta,
                 textTransform: 'none',
                 px: 0.75,
-                mt: 0.25,
+                py: 0.125,
+                mt: 0.5,
                 minWidth: 0,
+                border: `1px solid ${
+                  originalAnswer.confirmWithEnter ? t.accent : t.border
+                }`,
+                borderRadius: '999px',
                 color: originalAnswer.confirmWithEnter ? t.accent : t.textMuted,
                 backgroundColor: originalAnswer.confirmWithEnter
                   ? t.accentSoft
