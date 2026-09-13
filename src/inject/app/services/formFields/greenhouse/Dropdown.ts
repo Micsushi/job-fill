@@ -98,8 +98,10 @@ export class Dropdown extends GreenhouseBaseInput<any> {
     return this.select2ContainerAElement?.innerText
   }
   async fill(): Promise<void> {
-    const answers = await this.answer()
-    await fieldFillerQueue.enqueue(async () => {
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
       if (answers.length > 0) {
         for (const answer of answers) {
           this.openDropdown()
@@ -122,6 +124,6 @@ export class Dropdown extends GreenhouseBaseInput<any> {
         }
         this.closeDropdown()
       }
-    })
+    }))
   }
 }

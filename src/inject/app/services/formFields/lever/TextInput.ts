@@ -28,7 +28,8 @@ export class TextInput extends LeverBaseInput<string> {
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (answers.length > 0 && this.inputElement) {
       const firstAnswer = answers[0]
       const input = this.inputElement

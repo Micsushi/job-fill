@@ -1,48 +1,43 @@
 import { registeredInputs } from './app/services/formFields/baseFormInput'
-import {
-  PAGE_ACTION_EVENT,
-  PAGE_ACTION_RESULT_EVENT,
-  PageAction,
-  PageActionResult,
-} from '@src/shared/utils/pageActions'
+import { PageAction, PageActionResult } from '@src/shared/utils/pageActions'
 
-/**
- * Page wide fill/clear, driven from the extension popup rather than an
- * on-page toolbar so nothing is painted over the host site.
- *
- * The popup can only talk to the content script, and the field instances live
- * in the page's own context, so the content script relays a DOM event in and
- * carries the result back out.
- */
-
-/**
- * Runs one field at a time on purpose: these are controlled react forms, and
- * firing every onChange in the same tick makes react-select drop updates.
- */
-const runAction = async (action: PageAction): Promise<PageActionResult> => {
-  const inputs = registeredInputs()
-  let failed = 0
-
-  for (const input of inputs) {
-    try {
-      await input[action]()
-    } catch (err) {
-      failed++
-      console.warn(`Job Fill: ${action} failed for a field`, err)
-    }
-  }
-
-  return { action, total: inputs.length, failed }
+export const hasValue = (value: any): boolean => {
+  if (value === null || value === undefined || value === false) return false
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.some(hasValue)
+  if (typeof value === 'object') return Object.values(value).some(hasValue)
+  return true
 }
 
-export const listenForPageActions = (): void => {
-  document.addEventListener(PAGE_ACTION_EVENT, async (event: Event) => {
-    const action = (event as CustomEvent).detail as PageAction
-    if (action !== 'fill' && action !== 'clear') return
+let pending: Promise<unknown> = Promise.resolve()
 
-    const result = await runAction(action)
-    document.dispatchEvent(
-      new CustomEvent(PAGE_ACTION_RESULT_EVENT, { detail: result })
-    )
+export const runPageAction = (action: PageAction): Promise<PageActionResult> => {
+  const operation = pending.then(async () => {
+    const inputs = registeredInputs()
+    const unsupported = Array.from(document.querySelectorAll<HTMLElement>('input[type="password"], input[type="file"], [contenteditable="true"], [role="combobox"]')).filter(element =>
+      !element.closest('[job-app-filler], .jaf-widget') && element.getBoundingClientRect().height > 0
+    ).length
+    const result: PageActionResult = { action, total: inputs.length, changed: 0, unchanged: 0, failed: 0, unsupported }
+    for (const input of inputs) {
+      try {
+        if (!document.contains(input.element)) { result.unchanged++; continue }
+        const before = input.currentValue()
+        if (action === 'fill' && (input.userEdited || hasValue(before))) {
+          result.unchanged++
+          continue
+        }
+        await input[action]()
+        input.triggerReactUpdate()
+        const after = input.currentValue()
+        if (JSON.stringify(before) === JSON.stringify(after)) result.unchanged++
+        else result.changed++
+      } catch (error) {
+        if (error?.name === 'FillCancelledError') result.unchanged++
+        else result.failed++
+      }
+    }
+    return result
   })
+  pending = operation.catch(() => {})
+  return operation
 }

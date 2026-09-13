@@ -33,7 +33,8 @@ export class RadioGroup extends LeverBaseInput<string> {
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (answers.length > 0) {
       const answerVal = String(answers[0].answer ?? '')
         .trim()

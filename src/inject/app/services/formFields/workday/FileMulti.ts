@@ -3,6 +3,7 @@ import fieldFillerQueue from '@src/shared/utils/fieldFillerQueue'
 import {
   getElement,
   getElements,
+  waitForElement,
 } from '@src/shared/utils/getElements'
 import { AnswerValueMethods } from '../baseFormInput'
 import { WorkdayBaseInput } from './WorkdayBaseInput'
@@ -12,9 +13,10 @@ import {
   localStorageToFile,
 } from '@src/shared/utils/file'
 import { isEqual } from 'lodash'
-import { getReactProps } from '../utils'
+import { controlEvents } from '../utils'
 import { xpaths } from './xpaths'
 import { saveButtonClickHandlers } from '../../../hooks/saveButtonClickHandlers'
+import { xpathString } from '@src/shared/utils/xpath'
 
 export class FileMulti extends WorkdayBaseInput<any> {
   fieldType = 'MultiFileUpload'
@@ -100,24 +102,29 @@ export class FileMulti extends WorkdayBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answer = (await this.answer()) || []
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answer = (await guard.wait(this.answer())) || []
       if (answer.length > 0) {
         const firstAnswer = answer[0]
         const files = firstAnswer.answer.map(localStorageToFile)
         for (const button of this.uploadedFileDeleteButtonElements) {
           button.click()
         }
-        await sleep(50)
+        await guard.wait(sleep(50))
         for (const file of files) {
           const fakeEvent = {
             dataTransfer: { files: [file] },
             preventDefault: () => {},
             stopPropagation: () => {},
           }
-          getReactProps(this.dropZoneElement).onDrop(fakeEvent)
+          controlEvents(this.dropZoneElement).onDrop(fakeEvent)
+          const uploaded = await guard.wait(waitForElement(this.element,
+            `.//div[@data-automation-id='file-upload-item-name'][text()=${xpathString(file.name)}]`))
+          if (!uploaded) throw new Error('The page did not confirm the file upload')
         }
       }
-    })
+    }))
   }
 }

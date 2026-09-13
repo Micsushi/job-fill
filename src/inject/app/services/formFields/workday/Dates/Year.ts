@@ -33,16 +33,18 @@ export class Year extends WorkdayBaseInput<string> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       const isFilled = this.isFilled(
         this.currentValue(),
         answers.map((a) => a.answer)
       )
       if (answers.length > 0 && !isFilled) {
         const year = answers[0]?.answer
-        await fillDatePart(this.yearInputElement, year)
+        await guard.wait(fillDatePart(this.yearInputElement, year))
       }
-    })
+    }))
   }
 }

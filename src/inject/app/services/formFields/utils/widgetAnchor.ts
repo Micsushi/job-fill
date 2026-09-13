@@ -15,7 +15,7 @@
  * since on narrow fields it necessarily sits over one. Hovering or focusing
  * the field brings it to full strength.
  */
-const IDLE_OPACITY = '0.28'
+const IDLE_OPACITY = '0.62'
 
 export const anchorWidget = (root: HTMLElement, anchor: HTMLElement): void => {
   if (getComputedStyle(anchor).position === 'static') {

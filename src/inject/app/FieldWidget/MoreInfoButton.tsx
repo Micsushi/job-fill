@@ -13,6 +13,7 @@ export const MoreInfoButton: FC = () => {
         type="button"
         onClick={handleToggleButtonClick}
         title="More options"
+        aria-label={isOpen ? 'Close field options' : 'More field options'}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -25,7 +26,6 @@ export const MoreInfoButton: FC = () => {
           cursor: 'pointer',
           padding: '0',
           color: '#455a64',
-          outline: 'none',
         }}
       >
         {isOpen ? (

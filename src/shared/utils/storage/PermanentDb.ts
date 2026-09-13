@@ -6,7 +6,8 @@ const ANSWERS_STORE = 'answers'
 const META_STORE = 'meta'
 
 function openDatabase(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') {
+  // Content scripts use website-owned IndexedDB. Fail closed outside our origin.
+  if (typeof indexedDB === 'undefined' || globalThis.location?.protocol !== 'chrome-extension:') {
     return Promise.resolve(null)
   }
   return new Promise((resolve) => {

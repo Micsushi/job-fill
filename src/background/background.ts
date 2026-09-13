@@ -1,79 +1,109 @@
-import {
-  loadFromPermanentDb,
-  saveToPermanentDb,
-} from '@src/shared/utils/storage/PermanentDb'
+import { DataStore, convert106To1010, convert1010To106, sanitizeImportedRecord } from '@src/contentScript/utils/storage/DataStore'
+import { migrate1010 } from '@src/contentScript/utils/storage/Answers1010'
+import { migrateEducation } from '@src/contentScript/utils/storage/migrateEducationSectionNames'
+import { STORE_MESSAGE } from '@src/shared/utils/storage/storeClient'
+import { documentKindFor, getDefaultDocuments, setDefaultDocument } from '@src/shared/utils/storage/defaultDocuments'
+import isEqual from 'lodash/isEqual'
 
-/**
- * Mirroring rewrites the whole IndexedDB store (clear + re-put), so firing it
- * on every storage write turns one saved answer into several full rewrites.
- * Coalesce bursts into a single trailing write instead.
- */
-const MIRROR_DEBOUNCE_MS = 750
-let mirrorTimer: ReturnType<typeof setTimeout> | null = null
-let pending: { records: any[]; autoIncrement: number } | null = null
+const answers = new DataStore('answers1010')
+// ponytail: one queue for this small local store; no cross-context snapshot writers.
+let operations: Promise<unknown> = Promise.resolve()
+const protectedStorage = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+const popupOperations = new Set(['getAll', 'history', 'addRecord', 'updateRecord', 'exportDb', 'importDb', 'cleanUp', 'getDocuments', 'setDocument'])
+const fieldOperations = new Set(['getAnswer', 'addAnswer', 'saveAnswer', 'updateAnswer', 'replaceAnswers', 'deleteAnswers', 'deleteAnswer', 'undoAnswer', 'redoAnswer', 'getDefaultDocument'])
 
-const scheduleMirror = (records: any[], autoIncrement: number) => {
-  pending = { records, autoIncrement }
-  if (mirrorTimer) clearTimeout(mirrorTimer)
-  mirrorTimer = setTimeout(() => {
-    mirrorTimer = null
-    const next = pending
-    pending = null
-    if (next) {
-      saveToPermanentDb(next.records, next.autoIncrement).catch(() => {})
-    }
-  }, MIRROR_DEBOUNCE_MS)
+function recordOf(data: any) {
+  const record = sanitizeImportedRecord(data)
+  if (!record) throw new Error('Invalid answer')
+  return record
 }
 
-const recordsOf = (value: any): any[] =>
-  Array.isArray(value?.store) ? value.store.map(([_, item]: any) => item) : []
+function idOf(id: any): number {
+  if (!Number.isSafeInteger(id) || id < 0) throw new Error('Invalid answer ID')
+  return id
+}
 
-// Verify storage integrity on install or update.
-chrome.runtime.onInstalled.addListener(async () => {
-  try {
-    const data = await chrome.storage.local.get([
-      'answers1010',
-      'answers1010_backup',
-    ])
-
-    // An empty store is a real state the user can reach by deleting their last
-    // answer. Only step in when the key is absent or structurally broken.
-    const primary = data.answers1010
-    const isMissing =
-      !primary || typeof primary !== 'object' || !Array.isArray(primary.store)
-
-    if (!isMissing) {
-      scheduleMirror(recordsOf(primary), primary.autoIncrement ?? 0)
-      return
-    }
-
-    const backup = data.answers1010_backup
-    if (backup && Array.isArray(backup.store)) {
-      console.log('Background: restoring answers1010 from backup snapshot')
-      await chrome.storage.local.set({ answers1010: backup })
-      return
-    }
-
-    const idbData = await loadFromPermanentDb().catch(() => null)
-    if (idbData && idbData.records?.length > 0) {
-      console.log('Background: restoring answers1010 from IndexedDB')
-      await chrome.storage.local.set({
-        answers1010: {
-          store: idbData.records.map((r: any) => [r.id, r]),
-          autoIncrement: idbData.autoIncrement,
-        },
-      })
-    }
-  } catch (err) {
-    console.warn('Background integrity check error:', err)
+async function dispatch(operation: string, data: any) {
+  await protectedStorage
+  if (!answers.loaded) {
+    await migrate1010()
+    await migrateEducation()
+    await answers.load()
   }
-})
+  switch (operation) {
+    case 'getAll': return answers.getAll()
+    case 'history': return { undo: answers.nextUndoLabel(), redo: answers.nextRedoLabel() }
+    case 'exportDb': return answers.exportDb()
+    case 'getDocuments': return getDefaultDocuments()
+    case 'setDocument':
+      if (data?.kind !== 'resume' && data?.kind !== 'coverLetter') throw new Error('Invalid document kind')
+      return setDefaultDocument(data.kind, data.file)
+    case 'getDefaultDocument':
+      if (typeof data !== 'string') throw new Error('Invalid field name')
+      return (await getDefaultDocuments())[documentKindFor(data)] || null
+    case 'getAnswer':
+      if (!data || !['fieldName', 'section', 'fieldType'].every(key => typeof data[key] === 'string')) throw new Error('Invalid field path')
+      return answers.search(data).map(convert1010To106)
+    case 'addAnswer':
+    case 'saveAnswer': return convert1010To106(answers.add(recordOf(convert106To1010(data))))
+    case 'updateAnswer':
+      return convert1010To106(answers.update({ ...recordOf(convert106To1010(data)), id: idOf(data.id) }))
+    case 'addRecord': return answers.add(recordOf(data))
+    case 'replaceAnswers': {
+      const replacement = recordOf(convert106To1010(data.answer))
+      if (!Array.isArray(data.expected)) throw new Error('Invalid replacement')
+      const ids = data.expected.map(expected => {
+        const id = idOf(expected.id)
+        if (!isEqual(recordOf(answers.get(id)), recordOf(convert106To1010(expected)))) {
+          throw new Error('Saved answers changed; refresh before replacing')
+        }
+        return id
+      })
+      if (new Set(ids).size !== ids.length) throw new Error('Duplicate answer ID')
+      return convert1010To106(answers.replace(ids, replacement))
+    }
+    case 'updateRecord': return answers.update({ ...recordOf(data), id: idOf(data.id) })
+    case 'deleteAnswers': {
+      if (!Array.isArray(data)) throw new Error('Invalid deletion')
+      const ids = data.map(expected => {
+        const id = idOf(expected.id)
+        if (!isEqual(recordOf(answers.get(id)), recordOf(convert106To1010(expected)))) throw new Error('Saved answers changed')
+        return id
+      })
+      if (new Set(ids).size !== ids.length) throw new Error('Duplicate answer ID')
+      return answers.deleteMany(ids)
+    }
+    case 'deleteAnswer': return answers.delete(idOf(data))
+    case 'undoAnswer': return answers.undo()
+    case 'redoAnswer': return answers.redo()
+    case 'cleanUp': return answers.cleanUp()
+    case 'importDb':
+      if (data?.mode !== 'merge' && data?.mode !== 'replace') throw new Error('Invalid import mode')
+      return answers.importDb(data.data, data.mode)
+  }
+  throw new Error('Unknown operation')
+}
 
-// Keep IndexedDB in step with chrome.storage.
-chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== 'local' || !changes.answers1010) return
-  const newVal = changes.answers1010.newValue
-  if (!newVal || !Array.isArray(newVal.store)) return
-  const records = recordsOf(newVal)
-  scheduleMirror(records, newVal.autoIncrement ?? records.length)
+const mutations = new Set(['addAnswer', 'saveAnswer', 'updateAnswer', 'replaceAnswers', 'addRecord', 'updateRecord', 'deleteAnswer', 'deleteAnswers'])
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type !== STORE_MESSAGE) return
+  const popup = sender.url === chrome.runtime.getURL('popup.html')
+  if (sender.id !== chrome.runtime.id ||
+      (!fieldOperations.has(message.operation) && !(popup && popupOperations.has(message.operation)))) {
+    respond({ ok: false })
+    return
+  }
+  const operation = operations.then(async () => {
+    try {
+      const data = await dispatch(message.operation, message.data)
+      if (mutations.has(message.operation)) await answers.persist()
+      return { ok: true, data }
+    } catch {
+      answers.loaded = false
+      return { ok: false }
+    }
+  })
+  operations = operation.catch(() => {})
+  operation.then(respond, () => respond({ ok: false }))
+  return true
 })

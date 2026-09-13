@@ -22,12 +22,13 @@ export class Dropdown extends LeverBaseInput<string> {
 
   currentValue(): string {
     const sel = this.selectElement
-    if (!sel || sel.selectedIndex < 0) return ''
+    if (!sel || sel.selectedIndex < 0 || sel.value === '') return ''
     return sel.options[sel.selectedIndex]?.text?.trim() || sel.value || ''
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (answers.length > 0 && this.selectElement) {
       const answerVal = String(answers[0].answer ?? '')
         .trim()

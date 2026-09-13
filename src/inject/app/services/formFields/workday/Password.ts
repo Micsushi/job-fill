@@ -26,7 +26,8 @@ export class Password extends WorkdayBaseInput<string | null> {
   }
 
   async fill() {
-    const answer = await this.answer()
+    const guard = this.captureFillGuard()
+    const answer = await guard.wait(this.answer())
     if (answer.length > 0) {
       fillReactTextInput(this.inputElement, answer[0].answer)
     }

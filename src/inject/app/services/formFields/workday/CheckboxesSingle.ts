@@ -76,15 +76,18 @@ export class CheckboxesSingle extends WorkdayBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      await scrollBack(async () => {
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      await guard.wait(scrollBack(async () => {
+        guard.check()
         if (this.selectedCheckBoxElement) {
           getElement(
             this.selectedCheckBoxElement,
             ".//input[@type='checkbox']"
           ).click()
         }
-        const answers = (await this.answer()) || []
+        const answers = (await guard.wait(this.answer())) || []
         const answerValues = answers
           .map((answer: Answer) => answer.answer)
           .flat()
@@ -97,8 +100,8 @@ export class CheckboxesSingle extends WorkdayBaseInput<any> {
             break
           }
         }
-      })
-    })
+      }))
+    }))
   }
 
 }

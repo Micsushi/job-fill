@@ -1,6 +1,6 @@
 import fieldFillerQueue from '@src/shared/utils/fieldFillerQueue'
 import { getElement } from '@src/shared/utils/getElements'
-import { fillReactTextInput, getReactProps } from '../utils'
+import { fillReactTextInput, controlEvents } from '../utils'
 import { WorkdayBaseInput } from './WorkdayBaseInput'
 import { xpaths } from './xpaths'
 
@@ -37,8 +37,10 @@ export class TextInput extends WorkdayBaseInput<string | null> {
    * and goes ahead calls onBlur again (i think) which sets react state to be a blank string.
    */
   async fill() {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       if (
         answers.length > 0 &&
         !this.isFilled(
@@ -65,7 +67,7 @@ export class TextInput extends WorkdayBaseInput<string | null> {
         input.dispatchEvent(new Event('input', { bubbles: true }))
         input.dispatchEvent(new Event('change', { bubbles: true }))
 
-        const reactProps = getReactProps(input)
+        const reactProps = controlEvents(input)
         if (reactProps?.onChange) {
           reactProps.onChange({ target: input, currentTarget: input })
         }
@@ -73,6 +75,6 @@ export class TextInput extends WorkdayBaseInput<string | null> {
           reactProps.onBlur({ target: input, currentTarget: input })
         }
       }
-    })
+    }))
   }
 }

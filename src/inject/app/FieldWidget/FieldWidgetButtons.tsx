@@ -10,11 +10,13 @@ export const FieldWidgetButtons: FC = () => {
   // The widget dims when the pointer leaves the field. Keep it at full
   // strength while its own popup is open.
   useEffect(() => {
-    const widget = (
+    const shadow = (
       moreInfoPopper.anchorRef as React.MutableRefObject<HTMLElement | null>
-    ).current?.closest('.jaf-widget') as HTMLElement | null
+    ).current?.getRootNode() as ShadowRoot | undefined
+    const widget = shadow?.host as HTMLElement | undefined
     if (!widget) return
     widget.setAttribute('data-jaf-pinned', String(moreInfoPopper.isOpen))
+    widget.style.zIndex = moreInfoPopper.isOpen ? '2147483001' : '2147483000'
     if (moreInfoPopper.isOpen) {
       widget.style.opacity = '1'
     }

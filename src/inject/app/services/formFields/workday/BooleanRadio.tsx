@@ -55,18 +55,20 @@ export class BooleanRadio extends WorkdayBaseInput<string> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answer = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answer = await guard.wait(this.answer())
       if (answer.length > 0) {
         const XPATH = [
-          '//div',
+          './/div',
           `[label[${lowerText()}='${answer[0].answer.toLowerCase()}']]`,
           "//input[@type='radio']",
         ].join('')
         const checkElement = getElement(this.element, XPATH)
         checkElement?.click()
       }
-    })
+    }))
   }
   
 }

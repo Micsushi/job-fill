@@ -2,12 +2,12 @@ import { AnswerValueBackupStrings } from '../../../MoreInfoPopup/AnswerDisplay/A
 
 import { sleep } from '@src/shared/utils/async'
 import fieldFillerQueue from '@src/shared/utils/fieldFillerQueue'
-import { getElement, waitForElement } from '@src/shared/utils/getElements'
+import { getElement, getElements, waitForElement } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
 import { Answer } from '@src/shared/utils/types'
 import { AnswerValueMethods } from '../baseFormInput'
 import { WorkdayBaseInput } from './WorkdayBaseInput'
-import { getReactProps } from '../utils'
+import { controlEvents, fillReactTextInput } from '../utils'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
 import { useEditableAnswerState, EditableAnswer } from '../../../hooks/useEditableAnswerState'
@@ -90,7 +90,7 @@ export class DropdownSearchable extends WorkdayBaseInput<
     return [
       './/body',
       "/div[@data-automation-widget='wd-popup']",
-      `[//div[@data-associated-widget='${this.dropdownId}']]`,
+      `[.//div[@data-associated-widget='${this.dropdownId}']]`,
     ].join('')
   }
 
@@ -132,6 +132,13 @@ export class DropdownSearchable extends WorkdayBaseInput<
     })
   }
 
+  async clear(): Promise<void> {
+    for (const button of getElements(this.element, ".//ul[@data-automation-id='selectedItemList']//button[@data-automation-id='DELETE_charm']")) {
+      button.click()
+    }
+    await super.clear()
+  }
+
   /**
    * FILL PROCESS
    * This field can be filled by typing a query into the `inputElement`
@@ -148,49 +155,50 @@ export class DropdownSearchable extends WorkdayBaseInput<
    * if awaiting for the the fill method, the dropdown is closed asynchronously
    */
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      await scrollBack(async () => {
-        const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      await guard.wait(scrollBack(async () => {
+        guard.check()
+        const answers = await guard.wait(this.answer())
         const answerValues = answers
           .map((answer: Answer) => answer.answer)
           .flat()
         if (answerValues.length > 0) {
           const answerList = structuredClone(answerValues)
-          await sleep(500)
+          await guard.wait(sleep(500))
           while (answerList.length > 0) {
             const answer = answerList.shift()
             // search for answer
-            getReactProps(this.inputElement).onKeyDown({
+            fillReactTextInput(this.inputElement as HTMLInputElement, answer)
+            controlEvents(this.inputElement).onKeyDown({
               key: 'Tab',
-              target: { value: answer },
             })
             // break if the selected item matches our answer
-            const el = await waitForElement(
+            const el = await guard.wait(waitForElement(
               this.element,
               this.selectedItemElementXpath,
               { timeout: 500 }
-            )
+            ))
             if (el && this.isFilled(el.innerText, answerValues)) {
               break
             }
-            // if there are multiple matches, click the first one.
-            const dropdownElement = await this.dropdownElement()
+            // Select only an exact visible match in this field's own popup.
+            const dropdownElement = await guard.wait(this.dropdownElement())
             const firstChoice =
               dropdownElement &&
-              getElement(
+              getElements(
                 dropdownElement,
                 ".//div[@data-automation-id='promptOption']"
-              )
+              ).find(option => option.getBoundingClientRect().height > 0 && option.innerText.trim().toLowerCase() === String(answer).trim().toLowerCase())
             if (firstChoice) {
-              console.log('firstChoice');
-              
               firstChoice.click()
               break
             }
           }
           this.closeDropdown() // asynchronously
         }
-      })
-    })
+      }))
+    }))
   }
 }

@@ -68,8 +68,10 @@ export class CheckboxMulti extends GreenhouseReactBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       if (answers.length > 0) {
         const choiceElements = this.choiceElements
         choiceElements.forEach(el => el.uncheck())
@@ -81,7 +83,7 @@ export class CheckboxMulti extends GreenhouseReactBaseInput<any> {
           }
         }
       }
-    })
+    }))
   }
 }
 

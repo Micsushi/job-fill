@@ -31,18 +31,15 @@ import {
   UndoIcon,
   RedoIcon,
 } from '@src/shared/utils/icons'
-import { answers1010 } from '@src/contentScript/utils/storage/Answers1010'
+import { answerStore as answers1010, storeRequest } from '@src/shared/utils/storage/storeClient'
 import { DatabaseManager } from './DatabaseManager'
 import {
   DefaultDocuments,
-  getDefaultDocuments,
-  setDefaultDocument,
 } from '@src/shared/utils/storage/defaultDocuments'
 import { fileToLocalStorage } from '@src/shared/utils/file'
 import {
-  PAGE_ACTION_MESSAGE,
-  PAGE_ACTION_RESULT_MESSAGE,
-  PageActionResult,
+  runTabAction,
+  describePageResult,
 } from '@src/shared/utils/pageActions'
 
 /** One compact control style, so the action rows line up exactly. */
@@ -54,6 +51,7 @@ const buttonSx = {
   whiteSpace: 'nowrap' as const,
   '& .MuiButton-startIcon': { mr: 0.5 },
   '& .MuiButton-startIcon > *': { fontSize: 15 },
+  '@media (max-width: 360px)': { '& .MuiButton-startIcon': { display: 'none' } },
 }
 
 const linkSx = {
@@ -76,30 +74,27 @@ export const App: FC<{}> = () => {
   const [documents, setDocuments] = useState<DefaultDocuments>({})
   const [undoLabel, setUndoLabel] = useState<string | null>(null)
   const [redoLabel, setRedoLabel] = useState<string | null>(null)
+  const [pageBusy, setPageBusy] = useState(false)
+  const [pageStatus, setPageStatus] = useState('Fill uses saved answers and keeps existing entries. Review the form before submitting.')
 
   /**
    * Page wide fill/clear. Lives here rather than as an on-page toolbar so we
    * never paint anything over the job site itself.
    */
-  const sendPageAction = (action: 'fill' | 'clear') => {
-    if (action === 'clear') {
-      const ok = window.confirm(
-        'Clear every field Job Fill manages on the current page?'
-      )
-      if (!ok) return
+  const sendPageAction = async (action: 'fill' | 'clear') => {
+    if (pageBusy) return
+    if (action === 'clear' && !window.confirm('Clear every field Job Fill manages on this page? Saved answers stay safe. Saved-answer undo cannot restore cleared page fields.')) return
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (tab?.id === undefined) return
+    setPageBusy(true)
+    setPageStatus(action === 'fill' ? 'Finding and filling empty fields...' : 'Clearing page...')
+    try {
+      setPageStatus(describePageResult(await runTabAction(tab.id, action)))
+    } catch {
+      setPageStatus('Could not complete the action. Open or reload the application page and try again.')
+    } finally {
+      setPageBusy(false)
     }
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const tabId = tabs[0]?.id
-      if (tabId === undefined) return
-      chrome.tabs
-        .sendMessage(tabId, { type: PAGE_ACTION_MESSAGE, action })
-        .then(() => {
-          showNotify(action === 'fill' ? 'Filling page...' : 'Clearing page...')
-        })
-        .catch(() => {
-          showNotify('No supported job form on this tab.')
-        })
-    })
   }
 
   // Ctrl+Z / Ctrl+Shift+Z. Bound in the popup only: binding them on the job
@@ -107,34 +102,17 @@ export const App: FC<{}> = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
+      if ((e.target as HTMLElement)?.closest?.('input, textarea, [contenteditable="true"]')) return
       e.preventDefault()
       if (e.shiftKey) {
-        handleRedo()
+        handleRedo().catch(() => showNotify('Could not redo. Try again.'))
       } else {
-        handleUndo()
+        handleUndo().catch(() => showNotify('Could not undo. Try again.'))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
-
-  // The page reports back through the content script once it has finished.
-  useEffect(() => {
-    const onMessage = (message: any) => {
-      if (message?.type !== PAGE_ACTION_RESULT_MESSAGE) return
-      const { action, total, failed } = message.result as PageActionResult
-      const verb = action === 'fill' ? 'Filled' : 'Cleared'
-      if (total === 0) {
-        showNotify('No supported fields found on this page.')
-      } else if (failed) {
-        showNotify(`${verb} ${total - failed} of ${total} fields.`)
-      } else {
-        showNotify(`${verb} ${total} field${total === 1 ? '' : 's'}.`)
-      }
-    }
-    chrome.runtime.onMessage.addListener(onMessage)
-    return () => chrome.runtime.onMessage.removeListener(onMessage)
-  }, [])
 
   /**
    * One-off repair for stores built by older versions, which keyed answers on
@@ -163,7 +141,7 @@ export const App: FC<{}> = () => {
     }
   }
 
-  const refreshDocuments = async () => setDocuments(await getDefaultDocuments())
+  const refreshDocuments = async () => setDocuments(await storeRequest<DefaultDocuments>('getDocuments'))
 
   /**
    * One resume for every file field on every site. Saving against a single
@@ -176,36 +154,37 @@ export const App: FC<{}> = () => {
     const file = fileList?.[0]
     if (!file) return
     try {
-      await setDefaultDocument(kind, await fileToLocalStorage(file))
+      await storeRequest('setDocument', { kind, file: await fileToLocalStorage(file) })
       await refreshDocuments()
       showNotify(`${file.name} saved as your default.`)
     } catch {
-      showNotify('Could not read that file.')
+      showNotify('Could not read or save that file. Try again.')
     }
   }
 
   const handleDocumentRemove = async (kind: 'resume' | 'coverLetter') => {
-    await setDefaultDocument(kind, null)
+    await storeRequest('setDocument', { kind, file: null })
     await refreshDocuments()
     showNotify('Default document removed.')
   }
 
-  const refreshHistory = () => {
-    setUndoLabel(answers1010.nextUndoLabel())
-    setRedoLabel(answers1010.nextRedoLabel())
+  const refreshHistory = async () => {
+    const history = await answers1010.history()
+    setUndoLabel(history.undo)
+    setRedoLabel(history.redo)
   }
 
   const handleUndo = async () => {
     const label = await answers1010.undo()
     await refreshCount()
-    refreshHistory()
+    await refreshHistory()
     showNotify(label ? `Undid: ${label}` : 'Nothing to undo.')
   }
 
   const handleRedo = async () => {
     const label = await answers1010.redo()
     await refreshCount()
-    refreshHistory()
+    await refreshHistory()
     showNotify(label ? `Redid: ${label}` : 'Nothing to redo.')
   }
 
@@ -221,8 +200,7 @@ export const App: FC<{}> = () => {
 
   const refreshCount = async () => {
     try {
-      await answers1010.load()
-      setRecordCount(answers1010.getAll().length)
+        setRecordCount((await answers1010.getAll()).length)
     } catch (e) {
       console.warn('Could not load record count:', e)
     }
@@ -254,9 +232,9 @@ export const App: FC<{}> = () => {
     setSnackbarOpen(true)
   }
 
-  const handleExportDb = () => {
+  const handleExportDb = async () => {
     try {
-      const data = answers1010.exportDb()
+      const data = await answers1010.exportDb()
       const blob = new Blob([JSON.stringify(data, null, 2)], {
         type: 'application/json',
       })
@@ -338,6 +316,7 @@ export const App: FC<{}> = () => {
               disableElevation
               startIcon={<AutoFixHighIcon />}
               onClick={() => sendPageAction('fill')}
+              disabled={pageBusy}
               sx={{ flex: 1, textTransform: 'none', fontWeight: 600 }}
             >
               Fill page
@@ -346,6 +325,7 @@ export const App: FC<{}> = () => {
               variant="outlined"
               startIcon={<ClearIcon />}
               onClick={() => sendPageAction('clear')}
+              disabled={pageBusy}
               sx={{ flex: 1, textTransform: 'none', fontWeight: 600 }}
             >
               Clear page
@@ -353,6 +333,7 @@ export const App: FC<{}> = () => {
           </Stack>
 
           {/* Saved answers */}
+          <Typography role="status" aria-live="polite" sx={{ fontSize: 12, color: 'text.secondary' }}>{pageStatus}</Typography>
           <Box>
             <Stack
               direction="row"
@@ -469,7 +450,7 @@ export const App: FC<{}> = () => {
                       <Button
                         size="small"
                         variant="text"
-                        onClick={() => handleDocumentRemove(kind)}
+                        onClick={() => handleDocumentRemove(kind).catch(() => showNotify('Could not remove the document. Try again.'))}
                         sx={{ ...buttonSx, color: 'text.secondary' }}
                       >
                         Remove
@@ -486,7 +467,7 @@ export const App: FC<{}> = () => {
             <Typography
               sx={{ fontSize: 13, fontWeight: 700, mb: 1 }}
             >
-              History
+              Saved-answer history
             </Typography>
             <Stack direction="row" spacing={0.75}>
               <Button
@@ -494,8 +475,8 @@ export const App: FC<{}> = () => {
                 variant="outlined"
                 startIcon={<UndoIcon />}
                 disabled={!undoLabel}
-                onClick={handleUndo}
-                sx={{ ...buttonSx, flex: 1 }}
+                onClick={() => handleUndo().catch(() => showNotify('Could not undo. Try again.'))}
+                sx={{ ...buttonSx, flex: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
               >
                 {undoLabel ? `Undo ${undoLabel}` : 'Nothing to undo'}
               </Button>
@@ -504,7 +485,7 @@ export const App: FC<{}> = () => {
                 variant="outlined"
                 startIcon={<RedoIcon />}
                 disabled={!redoLabel}
-                onClick={handleRedo}
+                onClick={() => handleRedo().catch(() => showNotify('Could not redo. Try again.'))}
                 sx={{ ...buttonSx, flexShrink: 0 }}
               >
                 Redo

@@ -138,12 +138,14 @@ export class File extends GreenhouseBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const stored = await this.fileToFill()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const stored = await guard.wait(this.fileToFill())
       if (!stored) return
       const file = localStorageToFile(stored)
       this.deleteButtonElement?.click()
       dispatchFileDragEvent('drop', this.dropZoneElement, [file])
-    })
+    }))
   }
 }

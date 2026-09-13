@@ -1,0 +1,32 @@
+async page => {
+  const context=page.context(),worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker')
+  const popup=await context.newPage()
+  await popup.goto(worker.url().split('/').slice(0,3).join('/')+'/popup.html')
+  const request=(operation,data)=>popup.evaluate(({operation,data})=>chrome.runtime.sendMessage({type:'JAF_STORE',operation,data}),{operation,data})
+  const check=(ok,message)=>{if(!ok)throw Error(message)}
+  const row=(await request('addRecord',{fieldName:'Matching UI fixture',fieldType:'TextInput',section:'',answer:'Original',matchRule:'exact'})).data
+  await popup.getByRole('button',{name:'Manage',exact:true}).click()
+  const item=popup.locator('ul > .MuiPaper-root').filter({hasText:'Matching UI fixture'})
+  await item.getByRole('button',{name:'Edit answer',exact:true}).click()
+  await item.getByLabel('Answer value',{exact:true}).fill('Keep this unsaved draft')
+  await item.locator('summary').click()
+  await item.getByLabel('Match questions by').selectOption('keywords')
+  await item.getByRole('button',{name:'Save matching settings',exact:true}).click()
+  await item.getByRole('alert').filter({hasText:'Enter at least one keyword.'}).waitFor()
+  await item.getByLabel('Keywords, separated by commas').fill('first, name')
+  await worker.evaluate(()=>{const original=chrome.storage.local.set.bind(chrome.storage.local);chrome.storage.local.set=async()=>{chrome.storage.local.set=original;throw Error('Synthetic failed write')}})
+  await item.getByRole('button',{name:'Save matching settings',exact:true}).click()
+  await item.getByRole('alert').filter({hasText:'Settings were not saved.'}).waitFor()
+  check(await item.getByLabel('Keywords, separated by commas').inputValue()==='first, name','Failed matching save lost draft')
+  check((await request('getAll')).data.find(r=>r.id===row.id).matchRule==='exact','Failed matching save mutated record')
+  await item.getByRole('button',{name:'Save matching settings',exact:true}).click()
+  await item.getByText('Settings saved.',{exact:true}).waitFor()
+  check(await item.getByLabel('Answer value',{exact:true}).inputValue()==='Keep this unsaved draft','Matching save discarded answer draft')
+  check((await request('getAll')).data.find(r=>r.id===row.id).answer==='Original','Matching save implicitly saved answer draft')
+  await item.getByLabel('Keywords, separated by commas').fill('last, name')
+  check(await item.getByText('Settings saved.',{exact:true}).count()===0,'Dirty settings falsely marked saved')
+  await request('undoAnswer')
+  check((await request('getAll')).data.find(r=>r.id===row.id).matchRule==='exact','Saved matching undo failed')
+  await popup.close()
+  return {validation:true,failedSaveKeepsDraft:true,settingsSaveKeepsAnswerDraft:true,truthfulDirtyState:true,undo:true}
+}

@@ -1,11 +1,12 @@
 import { AnswerValueBackupStrings } from '../../../MoreInfoPopup/AnswerDisplay/AnswerValueDisplay/AnswerValueBackupStrings'
-import { sleep } from '@src/shared/utils/async'
 import fieldFillerQueue from '@src/shared/utils/fieldFillerQueue'
 import { getElement, waitForElement } from '@src/shared/utils/getElements'
 import { GreenhouseBaseInput } from './GreenhouseBaseInput'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
 import { EditableAnswer } from '../../../hooks/useEditableAnswerState'
+import { fillReactTextInput } from '../utils'
+import { xpathString } from '@src/shared/utils/xpath'
 
 
 export class AddressSearchable extends GreenhouseBaseInput<any> {
@@ -60,30 +61,30 @@ export class AddressSearchable extends GreenhouseBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
-    await fieldFillerQueue.enqueue(async () => {
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
       if (this.inputElement && answers.length > 0) {
-        for (const answer of answers) {
-          this.inputElement().value = answer.answer
-          await sleep(100)
-          this.inputElement().dispatchEvent(new InputEvent('input'))
-          await waitForElement(this.element, './/auto-complete[@open]', {
+        for (const value of answers.flatMap(answer => Array.isArray(answer.answer) ? answer.answer : [answer.answer])) {
+          fillReactTextInput(this.inputElement(), value)
+          await guard.wait(waitForElement(this.element, './/auto-complete[@open]', {
             timeout: 1500,
-          })
+          }))
           const correctAnswerXpath = [
             './/ul/li',
-            `[text() = '${answer.answer}']`,
+            `[text() = ${xpathString(String(value))}]`,
           ].join('')
           const correctAnswerElement = getElement(
             this.element,
             correctAnswerXpath
           )
           correctAnswerElement && correctAnswerElement.click()
-          if (this.currentValue() === answer.answer[0]) {
+          if (this.currentValue() === value) {
             return
           }
         }
       }
-    })
+    }))
   }
 }

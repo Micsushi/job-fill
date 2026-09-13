@@ -2,7 +2,7 @@ import { AnswerValueBackupStrings } from "../../../MoreInfoPopup/AnswerDisplay/A
 import { sleep } from "@src/shared/utils/async";
 import fieldFillerQueue from "@src/shared/utils/fieldFillerQueue";
 import { getElement, getElements } from "@src/shared/utils/getElements";
-import { getReactProps } from "../utils";
+import { controlEvents } from "../utils";
 import { GreenhouseReactBaseInput } from "./GreenhouseReactBaseInput";
 import { xpaths } from "./xpaths";
 import { answerValueInitList } from "../../../hooks/answerValueInit";
@@ -79,7 +79,7 @@ export class Dropdown extends GreenhouseReactBaseInput<any> {
   }
 
   toggleDropdown(): void {
-    const reactProps = getReactProps(this.menuOpenTriggerDivElement)
+    const reactProps = controlEvents(this.menuOpenTriggerDivElement)
     reactProps?.onMouseUp({
       defaultPrevented: false
     })
@@ -144,7 +144,7 @@ export class Dropdown extends GreenhouseReactBaseInput<any> {
 
   clearSelection(): void {
     if (this.clearSelectionButtonElement) {
-      const reactProps = getReactProps(this.clearSelectionButtonElement)
+      const reactProps = controlEvents(this.clearSelectionButtonElement)
       reactProps.onMouseDown({ preventDefault: () => {} })
     }
   }
@@ -153,12 +153,14 @@ export class Dropdown extends GreenhouseReactBaseInput<any> {
     return stored.includes(current)
   }
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       if (answers.length > 0) {
         this.clearSelection()
         this.openDropdown()
-        await sleep(100)
+        await guard.wait(sleep(100))
         const {answerElements} = this
         for (const storedAnswer of answers) {
           const answerValue = storedAnswer.answer[0]
@@ -175,7 +177,7 @@ export class Dropdown extends GreenhouseReactBaseInput<any> {
         }
       }
       this.closeDropdown()
-    })
+    }))
     
     
   }

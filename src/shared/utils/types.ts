@@ -26,6 +26,9 @@ export type FieldPath = {
   fieldType: string
   fieldName: string
 }
+export type MatchRule = 'exact' | 'starts_with' | 'keywords'
+export type KeywordsMode = 'all' | 'any'
+
 export type Answer<T = any> = {
   answer: T
   path: FieldPath | null
@@ -34,6 +37,16 @@ export type Answer<T = any> = {
   id?: number
   /** See NewAnswer.confirmWithEnter. */
   confirmWithEnter?: boolean
+  /** Non-exact / cross-company / pattern match. */
+  nonExactMatch?: boolean
+  /** Configured matching rule: exact match, starts with phrase, or keywords matching. */
+  matchRule?: MatchRule
+  /** Phrase to match when matchRule is 'starts_with'. */
+  matchPhrase?: string
+  /** Keywords or phrases to match when matchRule is 'keywords'. */
+  keywords?: string[]
+  /** When matchRule is 'keywords', whether 'all' keywords are required or 'any' matches. */
+  keywordsMode?: KeywordsMode
 }
 
 /**

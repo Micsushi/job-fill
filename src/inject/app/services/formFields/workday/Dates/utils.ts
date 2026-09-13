@@ -5,7 +5,7 @@ import {
   AnswerValueRelativeDate,
   RelativeDateOptions,
 } from '../../../../hooks/answerValueInit'
-import { addCharacterMutationObserver, getReactProps } from '../../utils'
+import { addCharacterMutationObserver, controlEvents } from '../../utils'
 
 export function formatDate(date: Date): [string, string, string] {
   return [
@@ -68,7 +68,7 @@ export async function fillDatePart(
 //   let retries = 1
 //   while (!(datePartElement.value === datePartValue) && retries >= 0) {
 //     await sleep(100)
-//     getReactProps(datePartElement).onKeyDown({
+//     controlEvents(datePartElement).onKeyDown({
 //       nativeEvent: { key: 'Up', setSelectionRange: () => {} },
 //       preventDefault: () => {},
 //       currentTarget: {

@@ -1,6 +1,5 @@
 import React, { FC } from 'react'
 import { getElement, getElements } from '@src/shared/utils/getElements'
-import '@fontsource/roboto'
 import { v4 as uuid4 } from 'uuid'
 import { Answer, FieldPath } from '@src/shared/utils/types'
 import { AnswerValueSingleString } from '../../MoreInfoPopup/AnswerDisplay/AnswerValueDisplay/AnswerValueSingleString'
@@ -10,6 +9,7 @@ import { SaveButtonClickHndler, saveButtonClickHandlers } from '../../hooks/save
 import { EditableAnswer, useEditableAnswerState } from '../../hooks/useEditableAnswerState'
 import { contentScriptAPI } from '../contentScriptApi'
 import { debugError, debugLog } from '@src/shared/utils/debug'
+import { captureFillGuard } from './utils/fillGuard'
 
 export type AnswerValueMethods = {
   displayComponent: FC<{ id: number }>
@@ -46,6 +46,20 @@ export function isRegistered(el: HTMLElement): boolean {
  */
 const registry = new Set<BaseFormInput<any>>()
 
+// Custom menu selections may update React state without input/change events.
+// Include adapter-owned portaled menus, but exclude the extension's own UI.
+for (const type of ['click', 'keydown', 'drop']) {
+  document.addEventListener(type, event => {
+    if (!event.isTrusted || (event.target as HTMLElement)?.closest?.('.jaf-widget')) return
+    for (const input of registeredInputs()) {
+      if (input.clickIsInFormfield(event as PointerEvent)) {
+        input.editRevision++
+        if (type === 'drop') input.userEdited = true
+      }
+    }
+  }, true)
+}
+
 export function registeredInputs(): BaseFormInput<any>[] {
   for (const input of registry) {
     if (!document.contains(input.element)) {
@@ -60,6 +74,9 @@ export function isVisible(el: HTMLElement): boolean {
 }
 
 export abstract class BaseFormInput<AnswerType> {
+  public userEdited = false
+  public editRevision = 0
+  protected captureFillGuard() { return captureFillGuard(this) }
   public editableAnswerHook = useEditableAnswerState
   public saveButtonClickHandler: SaveButtonClickHndler =
     saveButtonClickHandlers.basic
@@ -114,6 +131,29 @@ export abstract class BaseFormInput<AnswerType> {
 
   constructor(element: HTMLElement) {
     this.element = element
+    // Hydration can replace only the widget, leaving its field and old backend.
+    for (const input of registry) {
+      if (input.element === element) {
+        this.userEdited = input.userEdited
+        this.editRevision = input.editRevision
+        registry.delete(input)
+      }
+    }
+    // Native checkbox .click() emits trusted input/change events synchronously.
+    // Those are extension/page-script changes, not a person typing or choosing.
+    let scriptClick = false
+    element.addEventListener('click', event => {
+      scriptClick = !event.isTrusted
+      queueMicrotask(() => { scriptClick = false })
+    }, true)
+    for (const type of ['input', 'change']) {
+      element.addEventListener(type, event => {
+        if (event.isTrusted && !scriptClick && (event.target as HTMLElement)?.classList?.contains('jaf-widget') !== true) {
+          this.userEdited = true
+          this.editRevision++
+        }
+      }, true)
+    }
     this.uuid = uuid4()
     this.reactMessageEventId = `reactMessage-${this.uuid}`
     /** prevents the element from being registered twice */
@@ -216,7 +256,7 @@ export abstract class BaseFormInput<AnswerType> {
       return response.data
     } catch (err) {
       console.warn('Job Fill: Failed to save answer', err)
-      return answer
+      throw err
     }
   }
 

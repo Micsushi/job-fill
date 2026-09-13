@@ -6,6 +6,15 @@ import {
   loadFromPermanentDb,
 } from '@src/shared/utils/storage/PermanentDb'
 
+const matchingMetadata = (raw: any): Partial<NewAnswer> => ({
+  ...(typeof raw.confirmWithEnter === 'boolean' ? { confirmWithEnter: raw.confirmWithEnter } : {}),
+  ...(typeof raw.nonExactMatch === 'boolean' ? { nonExactMatch: raw.nonExactMatch } : {}),
+  ...(['exact', 'starts_with', 'keywords'].includes(raw.matchRule) ? { matchRule: raw.matchRule } : {}),
+  ...(typeof raw.matchPhrase === 'string' ? { matchPhrase: raw.matchPhrase } : {}),
+  ...(Array.isArray(raw.keywords) ? { keywords: raw.keywords.filter((value: any) => typeof value === 'string') } : {}),
+  ...(['all', 'any'].includes(raw.keywordsMode) ? { keywordsMode: raw.keywordsMode } : {}),
+})
+
 export const convert106To1010 = (
   answer106: Answer
 ): NewAnswer | SavedAnswer => {
@@ -13,7 +22,7 @@ export const convert106To1010 = (
   // posting-specific: the same value saved on a second job would be stored
   // again instead of matching, and the store would grow without bound.
   const { page, ...path } = answer106.path || ({} as any)
-  const answer1010: any = { answer: answer106.answer, ...path }
+  const answer1010: any = { answer: answer106.answer, ...path, ...matchingMetadata(answer106) }
   if (answer106.confirmWithEnter !== undefined) {
     answer1010.confirmWithEnter = answer106.confirmWithEnter
   }
@@ -37,6 +46,7 @@ export const convert1010To106 = (
     id,
     matchType,
     confirmWithEnter,
+    ...matchingMetadata(answer1010),
     path: { section, fieldName, fieldType },
   }
 }
@@ -44,7 +54,7 @@ export const convert1010To106 = (
 /**
  * Bump when a new one-off repair is added, so it runs once for existing users.
  */
-const MAINTENANCE_VERSION = 2
+const MAINTENANCE_VERSION = 3
 
 /**
  * How many actions can be taken back. Entries hold only the records an action
@@ -211,6 +221,30 @@ export function areFieldNamesCompatible(
  * guaranteed. Drop anything that can't be stored safely rather than letting
  * it into the store, where the fill logic would dereference it later.
  */
+const TEXT_FIELD_TYPES = new Set(['TextInput', 'LeverTextInput', 'LeverTextarea'])
+export const areFieldTypesCompatible = (query: string, candidate: string): boolean =>
+  query === candidate || (TEXT_FIELD_TYPES.has(query) && TEXT_FIELD_TYPES.has(candidate))
+
+export const matchesAnswerRule = (query: string, record: SavedAnswer): boolean => {
+  const text = normalizeFieldName(query)
+  if (record.matchRule === 'exact') return text === normalizeFieldName(record.fieldName)
+  if (record.matchRule === 'starts_with') {
+    const phrase = normalizeFieldName(record.matchPhrase || '')
+    return Boolean(phrase && text.startsWith(phrase))
+  }
+  if (record.matchRule === 'keywords') {
+    const keywords = (record.keywords || []).map(normalizeFieldName).filter(Boolean)
+    const contains = (keyword: string) => (` ${text.replace(/[^a-z0-9\s]/g, ' ')} `).includes(` ${keyword} `)
+    return keywords.length > 0 && (record.keywordsMode === 'any' ? keywords.some(contains) : keywords.every(contains))
+  }
+  // Legacy broad matching remains opt-in. Never infer cross-company answers.
+  if (record.nonExactMatch && record.fieldName.includes('*')) {
+    const parts = record.fieldName.toLowerCase().split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    return new RegExp('^' + parts.join('.*') + '$').test(text)
+  }
+  return areFieldNamesCompatible(query, record.fieldName)
+}
+
 export function sanitizeImportedRecord(raw: any): NewAnswer | null {
   if (!raw || typeof raw !== 'object') return null
   if (typeof raw.fieldName !== 'string' || !raw.fieldName.trim()) return null
@@ -221,13 +255,14 @@ export function sanitizeImportedRecord(raw: any): NewAnswer | null {
     answer: raw.answer,
     section: typeof raw.section === 'string' ? raw.section : '',
     fieldType: typeof raw.fieldType === 'string' ? raw.fieldType : 'TextInput',
+    ...matchingMetadata(raw),
   } as NewAnswer
 }
 
 class ExactMatchIndex {
   store: { [key: string]: number[] }
   constructor() {
-    this.store = {}
+    this.store = Object.create(null)
   }
   add(key: string, id: number) {
     const rawKey = key || ''
@@ -328,7 +363,6 @@ export class DataStore {
     if (!this.suspendHistory) {
       this.record(`Save "${item.fieldName}"`, [], [savedAnswer])
     }
-    this.persist() // Persist the data to chrome.storage.local
     return savedAnswer // Return the assigned ID
   }
 
@@ -350,7 +384,6 @@ export class DataStore {
       if (!this.suspendHistory) {
         this.record(`Delete "${record.fieldName}"`, [record], [])
       }
-      this.persist()
       return true
     }
     return false
@@ -375,33 +408,53 @@ export class DataStore {
     return item
   }
 
+  deleteMany(ids: number[]): void {
+    const before = ids.map(id => this.get(id))
+    if (before.some(record => !record)) throw new Error('Saved answers changed')
+    const outer = this.suspendHistory
+    this.suspendHistory = true
+    try { ids.forEach(id => this.delete(id)) }
+    finally { this.suspendHistory = outer }
+    this.record(`Delete ${ids.length} saved answers`, before, [])
+  }
+
   // Method to retrieve all items
+  replace(ids: number[], item: NewAnswer): SavedAnswer {
+    const existingIds = new Set(this.store.keys())
+    const before = ids.map(id => this.get(id))
+    if (before.some(record => !record)) throw new Error('Saved answers changed; refresh before replacing')
+    const outer = this.suspendHistory
+    this.suspendHistory = true
+    let saved: SavedAnswer
+    try {
+      ids.forEach(id => this.delete(id))
+      saved = this.add(item)
+    } finally {
+      this.suspendHistory = outer
+    }
+    this.record(`Replace answers for "${item.fieldName}"`, before, existingIds.has(saved.id) ? [] : [saved])
+    return saved
+  }
+
   getAll() {
     return Array.from(this.store.values())
   }
 
-  // Persist the store and current ID to chrome.storage.local + secondary backup + IndexedDB
-  async persist() {
-    if (!this.loaded) {
-      throw new Error('load it first')
-    }
-    const data = {
-      store: Array.from(this.store.entries()), // Convert Map to array for storage
+  // Only the service worker owns this store. Commit one complete state per operation.
+  async persist(): Promise<void> {
+    if (!this.loaded) throw new Error('load it first')
+    const data = structuredClone({
+      store: Array.from(this.store.entries()),
       autoIncrement: this.autoIncrement,
-    }
-    await chrome.storage.local.set({ [this.name]: data })
-
-    // Mirror unconditionally, empty store included. Skipping the write when
-    // the store is empty makes deletions un-stick: the stale backup outlives
-    // them and gets restored on the next load.
-    await chrome.storage.local.set({
-      [`${this.name}_backup`]: {
-        ...data,
-        updatedAt: new Date().toISOString(),
-        recordCount: this.store.size,
-      },
     })
-    saveToPermanentDb(this.getAll(), this.autoIncrement).catch(() => {})
+    const trim = (entries: HistoryEntry[]) =>
+      entries.filter(e => JSON.stringify(e).length <= MAX_PERSISTED_ENTRY_BYTES)
+    await chrome.storage.local.set({
+      [this.name]: data,
+      [`${this.name}_backup`]: { ...data, updatedAt: new Date().toISOString(), recordCount: data.store.length },
+      [`${this.name}_history`]: structuredClone({ past: trim(this.past), future: trim(this.future) }),
+    })
+    await saveToPermanentDb(data.store.map(([, record]) => record), data.autoIncrement)
   }
 
   // Load the store and current ID from chrome.storage.local with automatic recovery
@@ -444,41 +497,16 @@ export class DataStore {
 
     if (storeData && storeData.store) {
       const { store, autoIncrement } = storeData
-      this.store = new Map(store)
-      this.autoIncrement = autoIncrement || 0
-      store.forEach(([id, { fieldName }]: [number, SavedAnswer]) => {
+      const entries: [number, SavedAnswer][] = store.map((entry: any) => Array.isArray(entry) ? entry : [entry.id, entry])
+      if (entries.some(([id, record]) => !Number.isSafeInteger(id) || id < 0 || !sanitizeImportedRecord(record))) throw new Error('Invalid stored answers')
+      this.store = new Map(entries)
+      this.autoIncrement = Math.max(autoIncrement || 0, ...entries.map(([id]) => Number(id) + 1))
+      entries.forEach(([id, { fieldName }]: [number, SavedAnswer]) => {
         this.exactMatchIndex.add(fieldName, id)
         this.ts_index.addDoc({ fieldName, id })
       })
-      saveToPermanentDb(this.getAll(), this.autoIncrement).catch(() => {})
     }
     this.loaded = true
-
-    if (
-      !this.listenerAttached &&
-      typeof chrome !== 'undefined' &&
-      chrome.storage?.onChanged
-    ) {
-      chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && changes[this.name]) {
-          const newStoreData = changes[this.name].newValue
-          if (newStoreData && newStoreData.store) {
-            this.store = new Map(newStoreData.store)
-            this.autoIncrement =
-              newStoreData.autoIncrement || this.autoIncrement
-            this.exactMatchIndex = new ExactMatchIndex()
-            this.ts_index = tsIndex()
-            newStoreData.store.forEach(
-              ([id, { fieldName }]: [number, SavedAnswer]) => {
-                this.exactMatchIndex.add(fieldName, id)
-                this.ts_index.addDoc({ fieldName, id })
-              }
-            )
-          }
-        }
-      })
-      this.listenerAttached = true
-    }
 
     await this.loadHistory()
     await this.runMaintenanceIfNeeded()
@@ -543,15 +571,24 @@ export class DataStore {
         maxId = Math.max(maxId, importedData.autoIncrement)
       }
     } else if (importedData?.answers1010?.store) {
+      if (!Array.isArray(importedData.answers1010.store)) throw new Error('Invalid database format')
       recordsToImport = importedData.answers1010.store.map(
-        ([_, item]: any) => item
+        (entry: any) => Array.isArray(entry) ? entry[1] : entry
       )
       maxId = Math.max(maxId, importedData.answers1010.autoIncrement || 0)
     } else if (importedData?.store) {
-      recordsToImport = importedData.store.map(([_, item]: any) => item)
+      if (!Array.isArray(importedData.store)) throw new Error('Invalid database format')
+      recordsToImport = importedData.store.map((entry: any) => Array.isArray(entry) ? entry[1] : entry)
       maxId = Math.max(maxId, importedData.autoIncrement || 0)
+    } else {
+      throw new Error('Invalid database format')
     }
 
+    if (recordsToImport.some(record => !sanitizeImportedRecord(record)) || !Number.isSafeInteger(maxId) || maxId < 0) {
+      throw new Error('Invalid database records')
+    }
+
+    const importBefore = this.getAll().map((r) => structuredClone(r))
     if (mode === 'replace') {
       this.store.clear()
       this.exactMatchIndex = new ExactMatchIndex()
@@ -561,7 +598,6 @@ export class DataStore {
 
     let added = 0
     let updated = 0
-    const importBefore = this.getAll().map((r) => structuredClone(r))
     const outerSuspend = this.suspendHistory
     this.suspendHistory = true
 
@@ -618,6 +654,7 @@ export class DataStore {
       await this.load()
     }
 
+    const before = this.getAll().map(record => structuredClone(record))
     const seen = new Set<string>()
     const duplicates: number[] = []
     let recordsRepaired = 0
@@ -632,8 +669,19 @@ export class DataStore {
 
     for (const record of this.getAll()) {
       const loose = record as any
+      if (loose.fieldType === 'text') {
+        loose.fieldType = 'TextInput'
+        if (loose.section === 'personal') loose.section = ''
+        recordsRepaired++
+      }
       if ('page' in loose) {
         delete loose.page
+        recordsRepaired++
+      }
+
+      if (!loose.section && loose.fieldType === 'SimpleDropdown' && normalizeFieldName(loose.fieldName) === 'country' &&
+          (Array.isArray(loose.answer) ? loose.answer : [loose.answer]).some(value => /\+\d{1,4}\b/.test(String(value)))) {
+        loose.section = 'phone country'
         recordsRepaired++
       }
 
@@ -642,6 +690,7 @@ export class DataStore {
         loose.section || '',
         loose.fieldType || '',
         JSON.stringify(loose.answer ?? null),
+        JSON.stringify(matchingMetadata(loose)),
       ].join(String.fromCharCode(0))
 
       if (isBlank(loose.answer) || seen.has(key)) {
@@ -662,8 +711,9 @@ export class DataStore {
       this.store.delete(id)
     })
 
-    if (removed.length && !this.suspendHistory) {
-      this.record(`Tidy up ${removed.length} answer(s)`, removed, [])
+    const changed = before.filter(record => JSON.stringify(record) !== JSON.stringify(this.get(record.id)))
+    if (changed.length && !this.suspendHistory) {
+      this.record(`Tidy up ${changed.length} answer(s)`, changed, changed.map(record => this.get(record.id)).filter(Boolean))
     }
 
     await this.persist()
@@ -692,7 +742,6 @@ export class DataStore {
     if (this.past.length > MAX_HISTORY) this.past.shift()
     // A new action invalidates anything that was undone.
     this.future = []
-    this.persistHistory()
   }
 
   private putRecord(record: SavedAnswer) {
@@ -743,7 +792,6 @@ export class DataStore {
     this.applyRecords(entry.after, entry.before)
     this.future.push(entry)
     await this.persist()
-    await this.persistHistory()
     return entry.label
   }
 
@@ -753,7 +801,6 @@ export class DataStore {
     this.applyRecords(entry.before, entry.after)
     this.past.push(entry)
     await this.persist()
-    await this.persistHistory()
     return entry.label
   }
 
@@ -761,23 +808,6 @@ export class DataStore {
    * History lives in storage so an action taken on a job page can be undone
    * from the popup, which is a separate context with its own instance.
    */
-  private async persistHistory(): Promise<void> {
-    try {
-      const trim = (entries: HistoryEntry[]) =>
-        entries.filter(
-          (e) => JSON.stringify(e).length <= MAX_PERSISTED_ENTRY_BYTES
-        )
-      await chrome.storage.local.set({
-        [`${this.name}_history`]: {
-          past: trim(this.past),
-          future: trim(this.future),
-        },
-      })
-    } catch {
-      // History is a convenience; never fail an action over it.
-    }
-  }
-
   private async loadHistory(): Promise<void> {
     try {
       const key = `${this.name}_history`
@@ -830,10 +860,13 @@ export class DataStore {
     // combine matches
     const results = []
     this.pushResults(results, exactMatches)
+    this.pushResults(results, Array.from(this.store.values()).filter(record =>
+      (record.matchRule === 'starts_with' || record.matchRule === 'keywords' || record.nonExactMatch) && matchesAnswerRule(fieldName, record)
+    ).map(record => ({ ...record, matchType: record.matchRule || 'Non-exact' })))
     this.pushResults(results, tsMatches)
     // filter matches
     const filteredResults = results.filter((answer: SavedAnswer) => {
-      return answer.fieldType === fieldType && answer.section === section
+      return areFieldTypesCompatible(fieldType, answer.fieldType) && answer.section === section && matchesAnswerRule(fieldName, answer)
     })
     return filteredResults.slice(0, limit)
   }

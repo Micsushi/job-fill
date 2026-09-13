@@ -1,7 +1,7 @@
 import React, { FC } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { ThemeProvider } from '@mui/material'
+import { ThemeProvider, createTheme } from '@mui/material'
 import { theme } from '@src/shared/utils/react'
 import { ContextProvider } from './AppContext'
 
@@ -13,7 +13,7 @@ import { CacheProvider } from '@emotion/react'
 
 const Main: FC = () => {
   return (
-    <ThemeProvider theme={theme}>
+    <>
       <div
         style={{
         display: 'inline-flex',
@@ -26,7 +26,7 @@ const Main: FC = () => {
       >
         <FieldWidgetButtons />
       </div>
-    </ThemeProvider>
+    </>
   )
 }
 
@@ -61,8 +61,24 @@ export const renderWidget = (
   styleHost.style.display = 'none'
   const appHost = document.createElement('div')
   appHost.style.display = 'contents'
-  rootElement.append(styleHost, appHost)
+  // Keep saved-answer UI out of the website's DOM and event handlers.
+  const shadow = rootElement.attachShadow({ mode: 'closed' })
+  shadow.append(styleHost, appHost)
+  for (const type of ['click', 'input', 'change', 'keydown', 'keyup', 'pointerdown', 'mousedown']) {
+    shadow.addEventListener(type, event => {
+      if (!event.isTrusted) event.stopImmediatePropagation()
+    }, true)
+  }
+  const scopedTheme = createTheme(theme, {
+    components: {
+      MuiPopper: { defaultProps: { container: appHost } },
+      MuiPopover: { defaultProps: { container: appHost } },
+      MuiModal: { defaultProps: { container: appHost } },
+    },
+  })
 
   const cache = createCache({ key: 'jaf', container: styleHost })
-  createRoot(appHost).render(<CacheProvider value={cache}>{app}</CacheProvider>)
+  createRoot(appHost).render(
+    <CacheProvider value={cache}><ThemeProvider theme={scopedTheme}>{app}</ThemeProvider></CacheProvider>
+  )
 }

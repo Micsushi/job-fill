@@ -64,8 +64,10 @@ export class Checkboxes extends GreenhouseBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       if (answers.length > 0) {
         for (const answer of answers) {
           const correctAnswerElement = getElements(
@@ -78,6 +80,6 @@ export class Checkboxes extends GreenhouseBaseInput<any> {
           }
         }
       }
-    })
+    }))
   }
 }

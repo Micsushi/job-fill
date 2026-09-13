@@ -1,13 +1,38 @@
 import { getElements } from '@src/shared/utils/getElements'
 
 /**
- * given the regular dom element, get the props of the corresponding
- * react element. available as a property `__reactProps${random suffix}`
- * on the regular dom element
+ * Native events work across isolated worlds without exposing page functions
+ * or sending saved records through the DOM. Only the chosen value reaches
+ * the host control, exactly as it does during a normal fill.
  */
-export const getReactProps = (element: HTMLElement): any => {
-  for (const key in element) {
-    if (key.startsWith('__reactProps')) return element[key]
+export const controlEvents = (element: HTMLElement): any => {
+  if (!element) return undefined
+  const fire = (event: Event) => element.dispatchEvent(event)
+  const mouse = (type: string) => () => fire(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
+  return {
+    onClick: mouse('click'),
+    onMouseDown: mouse('mousedown'),
+    onMouseUp: mouse('mouseup'),
+    onBlur: () => {
+      element.blur()
+      fire(new FocusEvent('focusout', { bubbles: true }))
+    },
+    onKeyDown: (event: KeyboardEventInit = {}) => fire(new KeyboardEvent('keydown', { ...event, bubbles: true, cancelable: true })),
+    onChange: (event: any = {}) => {
+      const files = event.target?.files
+      if (files && element instanceof HTMLInputElement && element.type === 'file') {
+        const transfer = new DataTransfer()
+        Array.from(files as File[]).forEach(file => transfer.items.add(file))
+        element.files = transfer.files
+      }
+      fire(new Event('input', { bubbles: true }))
+      fire(new Event('change', { bubbles: true }))
+    },
+    onDrop: (event: any) => {
+      const transfer = new DataTransfer()
+      Array.from(event.dataTransfer.files as File[]).forEach(file => transfer.items.add(file))
+      fire(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }))
+    },
   }
 }
 
@@ -36,13 +61,7 @@ export const fillReactTextInput = (
   input.dispatchEvent(new Event('input', { bubbles: true }))
   input.dispatchEvent(new Event('change', { bubbles: true }))
 
-  const reactProps = getReactProps(input)
-  const eventData = {
-    target: input,
-    currentTarget: input,
-    preventDefault: () => {},
-  }
-  reactProps?.[config.eventName]?.(eventData)
+  if (config.eventName === 'onBlur') controlEvents(input).onBlur()
 }
 
 
@@ -74,19 +93,42 @@ export const addCharacterMutationObserver = (
  * Workday are all controlled, and a bare `.value = ""` is reverted on the
  * next render.
  */
+export const setNativeChecked = (control: HTMLInputElement, checked: boolean): void => {
+  if (control.checked === checked) return
+  if (control.type !== 'radio' || checked) control.click()
+  else {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.set?.call(control, false)
+    controlEvents(control).onChange()
+  }
+}
+
 export const clearFormControls = (element: HTMLElement): void => {
   const controls = getElements(
     element,
-    './/input | .//textarea'
-  ) as (HTMLInputElement | HTMLTextAreaElement)[]
+    './/input | .//textarea | .//select'
+  ) as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[]
 
   controls.forEach((control) => {
-    if (control.disabled || control.readOnly) return
+    if (control.disabled || ('readOnly' in control && control.readOnly)) return
+
+    if (control instanceof HTMLSelectElement) {
+      control.selectedIndex = Array.from(control.options).findIndex(option => option.value === '')
+      controlEvents(control).onChange()
+      return
+    }
 
     const type = (control as HTMLInputElement).type
     if (type === 'hidden' || type === 'file' || type === 'submit') return
 
-    if (type === 'checkbox' || type === 'radio') {
+    if (type === 'radio') {
+      if ((control as HTMLInputElement).checked) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.set?.call(control, false)
+        controlEvents(control).onChange()
+      }
+      return
+    }
+
+    if (type === 'checkbox') {
       if ((control as HTMLInputElement).checked) {
         control.click()
       }

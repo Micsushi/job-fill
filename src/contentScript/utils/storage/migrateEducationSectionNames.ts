@@ -24,12 +24,19 @@ async function runMigration() {
     return
   }
 
-  for (const item of answers1010.store) {
-    if (item[1].section.length === 1) {
-      item[1].section = "education " + item[1].section
+  const store = answers1010.store || []
+  for (const item of store) {
+    const record = Array.isArray(item) ? item[1] : item
+    if (
+      record &&
+      typeof record.section === 'string' &&
+      record.section.length === 1 &&
+      /^\d$/.test(record.section)
+    ) {
+      record.section = 'education ' + record.section
     }
   }
-  await chrome.storage.local.set({answers1010})
+  await chrome.storage.local.set({ answers1010 })
 }
 
 export const migrateEducation = async () => {

@@ -2,6 +2,7 @@ import { renderWidget } from '../../../App'
 import { anchorWidget, widgetAnchorFor } from '../utils/widgetAnchor'
 import { BaseFormInput, isRegistered, isVisible } from '../baseFormInput'
 import { getElement, getElements } from '@src/shared/utils/getElements'
+import { clearFormControls } from '../utils'
 
 export abstract class GreenhouseBaseInput<
   AnswerType
@@ -37,6 +38,11 @@ export abstract class GreenhouseBaseInput<
 
   get section(): string {
     return this.sectionElement()?.getAttribute('jaf-section') || ""
+  }
+
+  async clear(): Promise<void> {
+    clearFormControls(this.element)
+    this.triggerReactUpdate()
   }
   /**
    * Attach widget between label and field

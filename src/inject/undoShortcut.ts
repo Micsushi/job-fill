@@ -8,6 +8,8 @@ export const ANSWERS_CHANGED_EVENT = 'jaf-answers-changed'
 const isTextEntry = (el: EventTarget | null): boolean => {
   const node = el as HTMLElement | null
   if (!node || !node.tagName) return false
+  // Closed widget roots retarget focused editors to their host.
+  if (node.classList?.contains('jaf-widget')) return true
   if (node.isContentEditable) return true
   const tag = node.tagName.toLowerCase()
   return tag === 'input' || tag === 'textarea' || tag === 'select'
@@ -24,6 +26,7 @@ export const listenForUndoShortcut = (): void => {
   document.addEventListener(
     'keydown',
     async (e: KeyboardEvent) => {
+      if (!e.isTrusted) return
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
       if (isTextEntry(e.target) || isTextEntry(document.activeElement)) return
 

@@ -52,14 +52,15 @@ export class CheckboxBoolean extends GreenhouseReactBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       if (answers.length > 0) {
         const firstAnswer = answers[0].answer
-        if (!(this.currentValue === firstAnswer)) {
-          this.checkboxWrapper.check()
-        }
+        if (firstAnswer === true) this.checkboxWrapper.check()
+        else if (firstAnswer === false) this.checkboxWrapper.uncheck()
       }
-    })
+    }))
   }
 }

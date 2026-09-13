@@ -29,8 +29,9 @@ import {
   FileDownloadIcon,
   UploadFileIcon,
 } from '@src/shared/utils/icons'
-import { answers1010 } from '@src/contentScript/utils/storage/Answers1010'
+import { answerStore as answers1010 } from '@src/shared/utils/storage/storeClient'
 import { SavedAnswer } from '@src/contentScript/utils/storage/DataStoreTypes'
+import { AnswerOptions } from '@src/shared/utils/react/AnswerOptions'
 
 interface DatabaseManagerProps {
   open: boolean
@@ -51,19 +52,22 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
   const [editingRecord, setEditingRecord] = useState<SavedAnswer | null>(null)
   const [editedAnswer, setEditedAnswer] = useState('')
   const [addDialogOpen, setAddDialogOpen] = useState(false)
-  const [newSection, setNewSection] = useState('personal')
+  const [newSection, setNewSection] = useState('')
   const [newFieldName, setNewFieldName] = useState('')
   const [newAnswer, setNewAnswer] = useState('')
 
   const refreshRecords = async () => {
-    await answers1010.load()
-    const all = answers1010.getAll()
+    const all = (await answers1010.getAll())
     setRecords(all)
+  }
+  const perform = async (action: () => Promise<void>) => {
+    try { await action() }
+    catch { onNotify('Database operation failed. Your current edits were kept. Try again.') }
   }
 
   useEffect(() => {
     if (open) {
-      refreshRecords()
+      perform(refreshRecords)
     }
   }, [open])
 
@@ -83,7 +87,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
 
   const handleDelete = async (id: number) => {
     if (window.confirm('Delete this answer from your permanent database?')) {
-      answers1010.delete(id)
+      await answers1010.delete(id)
       await refreshRecords()
       onDataChanged()
       onNotify('Record deleted.')
@@ -107,7 +111,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
     } catch {
       parsed = editedAnswer
     }
-    answers1010.update({
+    await answers1010.update({
       ...editingRecord,
       answer: parsed,
     })
@@ -128,9 +132,10 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
     } catch {
       parsed = newAnswer
     }
-    answers1010.add({
-      section: newSection.trim() || 'personal',
-      fieldType: 'text',
+    await answers1010.add({
+      section: newSection.trim(),
+      fieldType: 'TextInput',
+      matchRule: 'exact',
       fieldName: newFieldName.trim(),
       answer: parsed,
     })
@@ -142,8 +147,8 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
     onNotify('New record added to DB.')
   }
 
-  const handleExport = () => {
-    const data = answers1010.exportDb()
+  const handleExport = async () => {
+    const data = await answers1010.exportDb()
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json',
     })
@@ -166,7 +171,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
         </Typography>
         <Stack direction="row" spacing={1}>
           <Tooltip title="Export Full Database JSON">
-            <IconButton size="small" onClick={handleExport} color="primary">
+            <IconButton size="small" onClick={() => perform(handleExport)} color="primary">
               <FileDownloadIcon />
             </IconButton>
           </Tooltip>
@@ -237,7 +242,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
                   >
                     <Stack spacing={0.5}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center">
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0, flexWrap: 'wrap' }}>
                           <Chip
                             label={r.section || 'custom'}
                             size="small"
@@ -245,7 +250,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
                             color="secondary"
                             sx={{ fontSize: '0.7rem', height: 20 }}
                           />
-                          <Typography variant="subtitle2" fontWeight="bold">
+                          <Typography variant="subtitle2" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>
                             {r.fieldName}
                           </Typography>
                         </Stack>
@@ -253,6 +258,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
                           <IconButton
                             size="small"
                             color="primary"
+                            aria-label="Edit answer"
                             onClick={() => handleStartEdit(r)}
                           >
                             <EditIcon fontSize="small" />
@@ -260,7 +266,8 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
                           <IconButton
                             size="small"
                             color="error"
-                            onClick={() => handleDelete(r.id)}
+                            aria-label="Delete answer"
+                            onClick={() => perform(() => handleDelete(r.id))}
                           >
                             <DeleteIcon fontSize="small" />
                           </IconButton>
@@ -275,18 +282,21 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
                             value={editedAnswer}
                             onChange={(e) => setEditedAnswer(e.target.value)}
                             placeholder="Answer value"
+                            label="Answer value"
                           />
                           <Button
                             size="small"
                             variant="contained"
                             color="success"
-                            onClick={handleSaveEdit}
+                            aria-label="Save answer"
+                            onClick={() => perform(handleSaveEdit)}
                           >
                             <SaveIcon fontSize="small" />
                           </Button>
                           <Button
                             size="small"
                             variant="outlined"
+                            aria-label="Cancel editing"
                             onClick={() => setEditingRecord(null)}
                           >
                             <CloseIcon fontSize="small" />
@@ -310,6 +320,13 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
                             : String(r.answer ?? '')}
                         </Typography>
                       )}
+                      {editingRecord?.id === r.id && <AnswerOptions key={r.id} value={editingRecord} onSave={async options => {
+                        const updated = { ...editingRecord, ...options }
+                        await answers1010.update(updated)
+                        setEditingRecord(updated)
+                        await refreshRecords()
+                        onDataChanged()
+                      }} />}
                     </Stack>
                   </Paper>
                 ))}
@@ -326,7 +343,8 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField
               size="small"
-              label="Section (e.g. personal, employment 1, education 1)"
+              label="Section (optional)"
+              helperText="Leave blank for general fields. Repeat entries use names such as education 1."
               value={newSection}
               onChange={(e) => setNewSection(e.target.value)}
             />
@@ -348,7 +366,7 @@ export const DatabaseManager: FC<DatabaseManagerProps> = ({
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setAddDialogOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={handleAddNew}>
+          <Button variant="contained" onClick={() => perform(handleAddNew)}>
             Add to DB
           </Button>
         </DialogActions>

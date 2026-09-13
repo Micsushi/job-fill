@@ -103,19 +103,21 @@ export class DropdownSearchable extends GreenhouseBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
-    await fieldFillerQueue.enqueue(async () => {
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
       if (answers.length > 0) {
         for (const answer of answers) {
           const answerValue = answer.answer[0]
           this.openDropdown()
-          if (await this.dropdownElement.selectCorrectAnswer(answerValue)) {
+          if (await guard.wait(this.dropdownElement.selectCorrectAnswer(answerValue, guard.check))) {
             break
           }
         }
         this.closeDropdown()
       }
-    })
+    }))
   }
 }
 
@@ -169,8 +171,10 @@ class DropdownElement {
   /**
    * returns `true` if the correct answer is found and selected
    */
-  async selectCorrectAnswer(answerValue: string): Promise<boolean> {
+  async selectCorrectAnswer(answerValue: string, check: () => void): Promise<boolean> {
+    check()
     const correctAnswerElement = await this.search(answerValue)
+    check()
     const mouseupEvent = new Event("mouseup", {
       bubbles: true,
       cancelable: true,

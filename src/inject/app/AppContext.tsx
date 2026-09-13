@@ -30,6 +30,7 @@ export type SaveButtonState = {
   clickHandler: () => void
   /** Drop every stored answer for this field and keep only the current value. */
   replaceHandler: () => void
+  deleteHandler: () => void
 }
 
 export type LocalAnswer = [string, Boolean]
@@ -72,7 +73,7 @@ export const ContextProvider: FC<{
         await editableAnswerState.init()
         await refresh()
         const before = backend.currentValue()
-        await handleFill()
+        // Discovery never uploads or overwrites host fields. Filling is explicit.
         const after = backend.currentValue()
         debugField(backend.fieldName || '(no label)', {
           fieldType: backend.fieldType,
@@ -193,7 +194,7 @@ export const ContextProvider: FC<{
   const handleSaveAsExtra = async () => {
     const snapshot = await backend.fieldSnapshotForSave()
     if (!confirmedNotEmpty(snapshot)) return
-    saveButtonClickHandler(snapshot, {
+    await saveButtonClickHandler(snapshot, {
       moreInfoPopper,
       init,
       editableAnswerState,
@@ -215,7 +216,7 @@ export const ContextProvider: FC<{
     const existing = editableAnswerState.answers
     const confirmed = window.confirm(
       [
-        `Replace every saved answer for "${backend.fieldName}"?`,
+        `Replace these ${existing.length} saved answers for "${backend.fieldName}"?`,
         '',
         `These ${existing.length} saved answer(s) will be deleted:`,
         ...existing.map((a) => `  - ${describe(a.originalAnswer.answer)}`),
@@ -226,13 +227,23 @@ export const ContextProvider: FC<{
     )
     if (!confirmed) return
 
-    for (const answer of existing) {
-      const id = answer.originalAnswer.id
-      if (typeof id === 'number') {
-        await backend.deleteAnswer(id)
-      }
+    await contentScriptAPI.send('replaceAnswers', {
+      answer: snapshot,
+      expected: existing.map(answer => answer.originalAnswer),
+    })
+    await init()
+  }
+  const saveWithFeedback = async (action: () => Promise<void>) => {
+    try {
+      await action()
+    } catch {
+      window.alert('Job Fill could not save this change. Your field value was kept. Refresh saved answers and try again.')
     }
-    await contentScriptAPI.send('addAnswer', snapshot)
+  }
+  const handleDeleteDisplayed = async () => {
+    const existing = editableAnswerState.answers.map(answer => answer.originalAnswer)
+    if (!existing.length || !window.confirm(`Delete these ${existing.length} displayed saved answers for "${backend.fieldName}"? You can restore them from Saved-answer history.`)) return
+    await contentScriptAPI.send('deleteAnswers', existing)
     await init()
   }
   const value: AppContextType = {
@@ -256,8 +267,9 @@ export const ContextProvider: FC<{
     saveButton: {
       showSuccessBadge: editableAnswerState.answers.length > 0,
       hasExistingAnswers: editableAnswerState.answers.length > 0,
-      clickHandler: handleSaveAsExtra,
-      replaceHandler: handleReplaceAll,
+      clickHandler: () => saveWithFeedback(handleSaveAsExtra),
+      replaceHandler: () => saveWithFeedback(handleReplaceAll),
+      deleteHandler: () => saveWithFeedback(handleDeleteDisplayed),
     },
   }
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

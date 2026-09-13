@@ -46,8 +46,13 @@ export abstract class WorkdayBaseInput<
   }
   
   public get section(): string {
-    // must always return a string, even a blank one.
-    return this.sectionLabelElement?.innerText || ''
+    const heading = this.sectionLabelElement?.innerText?.trim() || ''
+    if (!heading || /\s+\d+$/.test(heading)) return heading
+    const entry = this.element.closest('fieldset, div[role="group"]')
+    const container = entry?.parentElement
+    if (!entry || !container?.matches('[data-automation-id*="panelSet"], [data-automation-id*="formSection"], [data-automation-id*="section"]')) return heading
+    const entries = Array.from(container.children).filter(child => child.matches('fieldset, div[role="group"]'))
+    return entries.includes(entry) ? `${heading} ${entries.indexOf(entry) + 1}` : heading
   }
 
   /**

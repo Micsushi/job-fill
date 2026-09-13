@@ -22,6 +22,5 @@ export const migrate1010 = async () => {
       ...parseKey(path),
     })
   })
+  await answers1010.persist()
 }
-
-export const answers1010 = new DataStore(ANSWERS1010)

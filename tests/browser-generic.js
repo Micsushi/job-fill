@@ -1,0 +1,55 @@
+async page => {
+  const context=page.context(),worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker')
+  const popup=await context.newPage()
+  await popup.goto(worker.url().split('/').slice(0,3).join('/')+'/popup.html')
+  await context.route(/^https?:/,route=>route.abort())
+  const check=(ok,message)=>{if(!ok)throw Error(message)}
+  for(const [fieldName,answer] of [['Generic name','Synthetic Taylor'],['Country','Canada'],['Work authorization','Yes'],['Relocate',true],['Later field','Later answer']]) {
+    const result=await popup.evaluate(data=>chrome.runtime.sendMessage({type:'JAF_STORE',operation:'addRecord',data}),{fieldName,answer,fieldType:'TextInput',section:'',matchRule:'exact'})
+    check(result.ok,'Seed failed')
+  }
+  // A plain employer form on a permitted host proves generic behavior without
+  // disguising popup-tab navigation as an activeTab toolbar permission grant.
+  const target=await context.newPage(),url='https://job-boards.greenhouse.io/plain-employer/apply'
+  await target.route(url,route=>route.fulfill({contentType:'text/html',body:`<!doctype html><style>body{font:16px Arial;padding:24px;max-width:600px}label{display:block;margin-top:24px}input:not([type=radio]):not([type=checkbox]),select{min-height:32px;width:100%}fieldset{margin-top:24px}</style><h1>Employer application</h1><form onsubmit="event.preventDefault();window.submitted=true"><label for="name">Generic name</label><input id="name"><label for="manual">Manual answer</label><input id="manual" value="Keep my correction"><label for="country">Country</label><select id="country"><option value="">Choose</option><option value="ca">Canada</option></select><fieldset><legend>Work authorization</legend><label><input type="radio" name="authorization" value="yes">Yes</label><label><input type="radio" name="authorization" value="no">No</label></fieldset><label><input id="relocate" type="checkbox">Relocate</label><label for="secret">Password</label><input id="secret" type="password"><label for="upload">Resume</label><input id="upload" type="file"><button type="submit">Submit</button></form>`}))
+  const listing='https://job-boards.greenhouse.io/hunt-contract/jobs/1'
+  await target.route(listing,route=>route.fulfill({contentType:'text/html',body:`<!doctype html><h1>Job detail</h1><a href="${url}">Apply on employer site</a>`}))
+  await target.goto(listing)
+  await target.getByRole('link',{name:'Apply on employer site'}).click()
+  await target.waitForURL(url)
+  await target.setViewportSize({width:1000,height:900})
+  await target.waitForTimeout(300)
+  check(await target.locator('.jaf-widget').count()===0,'Generic discovery activated without Fill, including resize')
+  check(await target.locator('#name').inputValue()==='','Handoff filled automatically')
+  const tab=await popup.evaluate(async url=>(await chrome.tabs.query({})).find(t=>t.url===url),url)
+  await popup.evaluate(id=>chrome.tabs.update(id,{active:true}),tab.id)
+  await popup.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Fill page').click())
+  await target.waitForFunction(()=>document.querySelector('#name').value==='Synthetic Taylor')
+  await popup.getByText('4 changed, 1 unchanged, 0 failed. 2 control(s) need manual entry.',{exact:true}).waitFor()
+  check(await target.locator('#manual').inputValue()==='Keep my correction','Manual entry overwritten')
+  check(await target.locator('#country').inputValue()==='ca','Native select not filled')
+  check(await target.locator('input[value=yes]').isChecked(),'Radio group not filled')
+  check(await target.locator('#relocate').isChecked(),'Checkbox not filled')
+  check(await target.locator('.jaf-widget').count()===5,'Radio group duplicated or unsupported control registered')
+  check(await target.locator('#secret').inputValue()==='','Password filled')
+  await target.locator('#name').fill('Manual correction')
+  await target.locator('#name').fill('')
+  await target.evaluate(()=>document.querySelector('form').insertAdjacentHTML('beforeend','<label for="later">Later field</label><input id="later">'))
+  await target.waitForFunction(()=>document.querySelectorAll('.jaf-widget').length===6)
+  check(await target.locator('#later').inputValue()==='','Dynamic discovery filled automatically')
+  const result=await popup.evaluate(id=>chrome.tabs.sendMessage(id,{type:'JAF_PAGE_ACTION',action:'fill'}),tab.id)
+  check(result.result.changed===1&&await target.locator('#later').inputValue()==='Later answer','Dynamic field fill failed')
+  check(await target.locator('#name').inputValue()==='','Edit-then-clear was overwritten')
+  check(!await target.evaluate(()=>window.submitted),'Form submitted')
+  await popup.setViewportSize({width:480,height:900})
+  await popup.screenshot({path:'output/playwright/security/integrated-popup-wide.png'})
+  await popup.setViewportSize({width:320,height:900})
+  await popup.screenshot({path:'output/playwright/security/integrated-popup-narrow.png'})
+  check(await popup.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Narrow popup overflows')
+  await target.screenshot({path:'output/playwright/security/integrated-generic.png'})
+  await popup.evaluate(()=>{window.confirm=()=>true;[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Clear page').click()})
+  await target.waitForFunction(()=>document.querySelector('#later').value==='')
+  check(!await target.locator('input[value=yes]').isChecked()&&!await target.locator('#relocate').isChecked(),'Native groups did not clear')
+  await target.close();await popup.close()
+  return {generic:true,linkHandoff:true,explicitOnly:true,nativeTypes:4,manualProtection:true,unsupported:2,dynamic:true,noSubmission:true,clear:true}
+}

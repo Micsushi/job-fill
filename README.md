@@ -28,6 +28,29 @@ folder in the package and hitting ok.
 
 ![how to load unpacked](https://github.com/berellevy/job_app_filler/blob/main/docs/load_unpacked.gif)
 
+## Verify local changes
+
+After installing dependencies, these commands finish instead of leaving a watcher:
+
+```sh
+node --test tests/fill-race.cjs tests/matching.cjs
+node node_modules/typescript/bin/tsc --noEmit
+node node_modules/webpack/bin/webpack.js --config webpack.prod.js
+```
+
+`npm start` and `npm run build` both watch for changes. The Node tests exercise
+real modules with synthetic storage and controlled promises, including failed
+writes, matching, delayed fills, and manual-edit preservation. See
+[`tests/README.md`](tests/README.md) for the loaded-extension fixtures and their
+remaining limits. Typechecking and bundling do not prove browser behavior.
+
+For an extension check, load this checkout's `dist` in a fresh dedicated Chrome
+profile and use synthetic form data. Activate the pinned toolbar action on that
+form, then check fill, clear, manual edits, and a newly added repeating section.
+Verify the installed extension identity and permission result. Opening the popup
+programmatically does not prove the toolbar's `activeTab` permission grant.
+Keep personal saved answers and real application submission outside this check.
+
 ## Project layout
 
 Because autofilling fields isn't always simple, the project structure is a bit complicated.

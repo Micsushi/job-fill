@@ -60,9 +60,15 @@ export class DropdownMulti extends GreenhouseBaseInput<any> {
       this.elements.selectedOptions.map((element) => element.innerText)[0] || ''
     )
   }
+  async clear(): Promise<void> {
+    this.elements.dropdown.clearSelection()
+    await super.clear()
+  }
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
       if (answers.length > 0) {
         const {dropdown} = this.elements
         dropdown.clearSelection()
@@ -76,7 +82,7 @@ export class DropdownMulti extends GreenhouseBaseInput<any> {
         dropdown.close()
       }
       
-    })
+    }))
   }
 }
 

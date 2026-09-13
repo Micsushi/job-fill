@@ -157,14 +157,21 @@ export const useEditableAnswerState = (
   }
 
   const saveAnswer: EditableAnswerState['saveAnswer'] = async (id) => {
-    const { editedAnswer, isNew } = answers.find((a) => a.id === id)
+    const { editedAnswer, isNew, originalAnswer } = answers.find((a) => a.id === id)
     const answerForSave = {
+      ...originalAnswer,
       answer: backend.answerValue.prepForSave(editedAnswer.value),
       path: editedAnswer.path,
     }
     const method = isNew ? 'addAnswer' : 'updateAnswer'
     const answer = isNew ? { ...answerForSave } : { ...answerForSave, id }
-    const resp = await contentScriptAPI.send(method, answer)
+    let resp
+    try {
+      resp = await contentScriptAPI.send(method, answer)
+    } catch {
+      setAnswers(rows => rows.map(row => row.id === id ? { ...row, error: 'Could not save. Your edits were kept. Try again.' } : row))
+      return
+    }
     if (resp.ok) {
       const newAnswer = initAnswer(resp.data)
       setAnswers((answers) => {
@@ -184,7 +191,13 @@ export const useEditableAnswerState = (
   }
 
   const deleteAnswer: EditableAnswerState['deleteAnswer'] = async (id) => {
-    const resp = await contentScriptAPI.send('deleteAnswer', id)
+    let resp
+    try {
+      resp = await contentScriptAPI.send('deleteAnswer', id)
+    } catch {
+      setAnswers(rows => rows.map(row => row.id === id ? { ...row, error: 'Could not delete. Refresh saved answers and try again.' } : row))
+      return
+    }
     if (resp.ok && resp.data) {
       setAnswers((answers) => {
         return answers.filter((answer) => {

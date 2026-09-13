@@ -6,7 +6,7 @@ import {
   waitForElement,
 } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
-import { getReactProps } from '../utils'
+import { controlEvents } from '../utils'
 import { GreenhouseReactBaseInput } from './GreenhouseReactBaseInput'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
@@ -58,7 +58,7 @@ export class AddressSearchable extends GreenhouseReactBaseInput<any> {
   }
 
   toggleDropdown(): void {
-    const reactProps = getReactProps(this.menuOpenTriggerDivElement)
+    const reactProps = controlEvents(this.menuOpenTriggerDivElement)
     reactProps?.onMouseUp({
       defaultPrevented: false,
     })
@@ -135,7 +135,7 @@ export class AddressSearchable extends GreenhouseReactBaseInput<any> {
 
   clearSelection(): void {
     if (this.clearSelectionButtonElement) {
-      const reactProps = getReactProps(this.clearSelectionButtonElement)
+      const reactProps = controlEvents(this.clearSelectionButtonElement)
       reactProps.onMouseDown({ preventDefault: () => {} })
     }
   }
@@ -152,20 +152,23 @@ export class AddressSearchable extends GreenhouseReactBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      await scrollBack(async () => {
-        const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      await guard.wait(scrollBack(async () => {
+        guard.check()
+        const answers = await guard.wait(this.answer())
         if (answers.length > 0) {
           this.clearSelection()
           this.openDropdown()
-          const reactProps = getReactProps(this.searchInputElement)
+          const reactProps = controlEvents(this.searchInputElement)
           for (const storedAnswer of answers) {
             const answerValue = storedAnswer.answer[0]
             this.searchInputElement.value = answerValue
             reactProps?.onChange({ currentTarget: this.searchInputElement })
-            const correctAnswerElement = await this.waitForCorrectAnswerElement(
+            const correctAnswerElement = await guard.wait(this.waitForCorrectAnswerElement(
               answerValue
-            )
+            ))
             if (correctAnswerElement) {
               correctAnswerElement.click()
               break
@@ -173,7 +176,7 @@ export class AddressSearchable extends GreenhouseReactBaseInput<any> {
           }
           reactProps?.onBlur()
         }
-      })
-    })
+      }))
+    }))
   }
 }

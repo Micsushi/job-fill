@@ -4,7 +4,7 @@ import fieldFillerQueue from "@src/shared/utils/fieldFillerQueue";
 import { fileToLocalStorage, localStorageToFile } from "@src/shared/utils/file";
 import { getElement } from "@src/shared/utils/getElements";
 import { AnswerValueMethods, } from "../baseFormInput";
-import { getReactProps } from "../utils";
+import { controlEvents } from "../utils";
 import { GreenhouseReactBaseInput } from "./GreenhouseReactBaseInput";
 import { xpaths } from "./xpaths";
 import { Answer } from "@src/shared/utils/types";
@@ -131,16 +131,18 @@ export class File extends GreenhouseReactBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const stored = await this.fileToFill()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const stored = await guard.wait(this.fileToFill())
       if (!stored) return
       if (this.deleteButtonElement) {
         this.deleteButtonElement.click()
-        await sleep(500)
+        await guard.wait(sleep(500))
       }
       const file = localStorageToFile(stored)
-      const reactProps = getReactProps(this.inputElement)
+      const reactProps = controlEvents(this.inputElement)
       reactProps?.onChange({ target: { files: [file] } })
-    })
+    }))
   }
 }

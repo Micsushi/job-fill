@@ -29,6 +29,6 @@ export const RegisterInputs = async (node: Node = document) => {
   )
   if (container) {
     await Section.autoDiscover(node)
-    Promise.all(inputs.map((i) => i.autoDiscover(node)))
+    await Promise.all(inputs.map((i) => i.autoDiscover(node)))
   }
 }

@@ -6,7 +6,7 @@ import {
   waitForElement,
 } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
-import { getReactProps } from '../utils'
+import { controlEvents } from '../utils'
 import { GreenhouseReactBaseInput } from './GreenhouseReactBaseInput'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
@@ -61,7 +61,7 @@ export class DropdownSearchable extends GreenhouseReactBaseInput<any> {
 
   clearSelection(): void {
     if (this.elements.clearSelectionButton) {
-      const reactProps = getReactProps(this.elements.clearSelectionButton)
+      const reactProps = controlEvents(this.elements.clearSelectionButton)
       reactProps.onMouseDown({ preventDefault: () => {} })
     }
   }
@@ -79,27 +79,30 @@ export class DropdownSearchable extends GreenhouseReactBaseInput<any> {
   }
 
   async fill(): Promise<void> {
+    const guard = this.captureFillGuard()
     // TODO: break out dropdown as separate component.
-    await fieldFillerQueue.enqueue(async () => {
-      await scrollBack(async () => {
-        const answers = await this.answer()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      await guard.wait(scrollBack(async () => {
+        guard.check()
+        const answers = await guard.wait(this.answer())
         if (answers.length > 0) {
           this.clearSelection()
           this.dropdown.open()
-          if (await this.dropdown.isOpen()) {
-            const choices = await this.elements.waitForChoices()
+          if (await guard.wait(this.dropdown.isOpen())) {
+            const choices = await guard.wait(this.elements.waitForChoices())
             // pagination of lazy answers is 
             if (choices.length < 100) {
               for (const storedAnswer of answers) {
                 const answerValue = storedAnswer.answer[0]
-                if (await this.dropdown.fill(answerValue)) {
+                if (await guard.wait(this.dropdown.fill(answerValue, guard.check))) {
                   break
                 }
               }
             } else {
               for (const storedAnswer of answers) {
                 const answerValue = storedAnswer.answer[0]
-                if (await this.dropdown.fillBySearch(answerValue)) {
+                if (await guard.wait(this.dropdown.fillBySearch(answerValue, guard.check))) {
                   break
                 }
               }
@@ -107,8 +110,8 @@ export class DropdownSearchable extends GreenhouseReactBaseInput<any> {
           }
           this.dropdown.close()
         }
-      })
-    })
+      }))
+    }))
   }
 }
 
@@ -133,7 +136,7 @@ class DropdownContainer {
   }
 
   toggle(): void {
-    const reactProps = getReactProps(this.elements.menuOpenTriggerDiv)
+    const reactProps = controlEvents(this.elements.menuOpenTriggerDiv)
     reactProps?.onMouseUp({
       defaultPrevented: false,
     })
@@ -153,8 +156,9 @@ class DropdownContainer {
 
 
 
-  async fill(value: string): Promise<boolean> {
+  async fill(value: string, check: () => void): Promise<boolean> {
     const correctChoice = await this.getCorrectAnswerElement(value)
+    check()
     if (correctChoice) {
       correctChoice.click()
       return true
@@ -162,9 +166,11 @@ class DropdownContainer {
     return false
   }
 
-  async fillBySearch(value: string): Promise<Boolean> {
+  async fillBySearch(value: string, check: () => void): Promise<Boolean> {
+    check()
     this.performSearch(value)
     const correctAnswerElement = await this.elements.waitForCorrectAnswer(value)
+    check()
     if (correctAnswerElement) {
       correctAnswerElement.click()
       return true
@@ -187,7 +193,7 @@ class Elements {
   }
 
   get searchInputProps() {
-    return getReactProps(this.searchInput)
+    return controlEvents(this.searchInput)
   }
 
   /** It's actually the button's parent div that gets the onMouseDown. */
@@ -225,7 +231,7 @@ class Elements {
   }
 
   get menuOpenTriggerDivProps() {
-    return getReactProps(this.menuOpenTriggerDiv)
+    return controlEvents(this.menuOpenTriggerDiv)
   }
 
   get dropdown(): HTMLElement {

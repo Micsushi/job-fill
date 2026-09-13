@@ -27,13 +27,15 @@ export class TextArea extends WorkdayBaseInput<string | null> {
   }
 
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answer = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answer = await guard.wait(this.answer())
       if (answer.length > 0) {
         fillReactTextInput(this.inputElement, answer[0].answer, {
           eventName: 'onBlur',
         })
       }
-    })
+    }))
   }
 }

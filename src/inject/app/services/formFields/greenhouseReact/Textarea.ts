@@ -27,7 +27,8 @@ export class Textarea extends GreenhouseReactBaseInput<any> {
     return this.inputElement.value
   }
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (answers.length === 0) return
     // fillReactTextInput goes through the native value setter and dispatches
     // real input/change events. Assigning `.value` directly and calling
@@ -36,7 +37,7 @@ export class Textarea extends GreenhouseReactBaseInput<any> {
     // an undefined value.
     fillReactTextInput(this.inputElement, answers[0].answer)
     if (answers[0].confirmWithEnter) {
-      await this.pressEnter(this.inputElement)
+      await guard.wait(this.pressEnter(this.inputElement, guard.check))
     }
 
   }

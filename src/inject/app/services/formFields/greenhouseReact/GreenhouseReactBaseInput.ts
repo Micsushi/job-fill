@@ -65,12 +65,13 @@ export abstract class GreenhouseReactBaseInput<
    * Searchable dropdowns and the phone country picker keep a typed value in
    * limbo until it is confirmed, so moving to the next field discards it.
    */
-  async pressEnter(control?: HTMLElement): Promise<void> {
+  async pressEnter(control?: HTMLElement, check: () => void = () => {}): Promise<void> {
     const target =
       control || (getElement(this.element, './/input | .//textarea') as HTMLElement)
     if (!target) return
     target.focus()
     await sleep(30)
+    check()
     target.dispatchEvent(createKeyboardEvent('keydown', 'Enter'))
     target.dispatchEvent(createKeyboardEvent('keyup', 'Enter'))
   }
@@ -78,7 +79,10 @@ export abstract class GreenhouseReactBaseInput<
   /**
    * Reset every control in this field.
    */
+  clearSelection?(): void
+
   async clear(): Promise<void> {
+    this.clearSelection?.()
     clearFormControls(this.element)
     this.triggerReactUpdate()
   }

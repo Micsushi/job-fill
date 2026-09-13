@@ -100,13 +100,15 @@ export class MonthDayYear extends WorkdayBaseInput<[string, string]> {
   }
 
   async fill(answers?: any): Promise<void> {
+    const guard = this.captureFillGuard()
     await fieldFillerQueue.enqueue(async () => {
-      answers = answers || (await this.answer())
+      guard.check()
+      answers = answers || (await guard.wait(this.answer()))
       if (answers.length > 0) {
         const [month, day, year] = convertRelativeDate(answers[0].answer)
-        await fillDatePart(this.monthInputElement, month)
-        await fillDatePart(this.dayInputElement, day)
-        await fillDatePart(this.yearInputElement, year)
+        await guard.wait(fillDatePart(this.monthInputElement, month))
+        await guard.wait(fillDatePart(this.dayInputElement, day))
+        await guard.wait(fillDatePart(this.yearInputElement, year))
       }
     })
   }

@@ -47,21 +47,25 @@ export class Select extends GreenhouseBaseInput<any> {
     return this.selectElement.selectedOptions[0]
   }
   currentValue(): string {
+    if (this.selectElement.value === '') return ''
     return this.selectElement.selectedOptions[0]?.innerText || ''
   }
   async fill(): Promise<void> {
-    const answers = await this.answer()
-    await fieldFillerQueue.enqueue(async () => {
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
       for (const answer of answers) {
-        const correctAnswerElement = getElement(
-          this.selectElement,
-          `./option[text() = "${answer.answer}"]`
-        ) as HTMLOptionElement
-        if (correctAnswerElement) {
-          this.selectElement.selectedIndex = correctAnswerElement.index
-          break
+        for (const value of Array.isArray(answer.answer) ? answer.answer : [answer.answer]) {
+          const option = Array.from(this.selectElement.options).find(option => option.text === String(value))
+          if (option) {
+            this.selectElement.selectedIndex = option.index
+            this.selectElement.dispatchEvent(new Event('input', { bubbles: true }))
+            this.selectElement.dispatchEvent(new Event('change', { bubbles: true }))
+            return
+          }
         }
       }
-    })
+    }))
   }
 }

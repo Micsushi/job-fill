@@ -2,6 +2,7 @@ import fieldFillerQueue from "@src/shared/utils/fieldFillerQueue";
 import { getElement } from "@src/shared/utils/getElements";
 import { GreenhouseBaseInput } from "./GreenhouseBaseInput";
 import { xpaths } from './xpaths'
+import { fillReactTextInput } from '../utils'
 
 export class Textarea extends GreenhouseBaseInput<any> {
   static XPATH = xpaths.TEXTAREA
@@ -19,13 +20,14 @@ export class Textarea extends GreenhouseBaseInput<any> {
     return this.inputElement()?.value
   }
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (this.inputElement() && answers.length > 0){
       const firstAnswer = answers[0]
-      await fieldFillerQueue.enqueue(async () => {
-        this.inputElement().value = firstAnswer.answer
-        this.inputElement().dispatchEvent(new InputEvent("input"))
-      })
+      await guard.wait(fieldFillerQueue.enqueue(async () => {
+        guard.check()
+        fillReactTextInput(this.inputElement(), firstAnswer.answer)
+      }))
     }
   }
 

@@ -2,11 +2,12 @@ import { sleep } from '@src/shared/utils/async'
 import fieldFillerQueue from '@src/shared/utils/fieldFillerQueue'
 import {
   getElement,
+  getElements,
   waitForElement,
 } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
 import { Answer } from '@src/shared/utils/types'
-import { addCharacterMutationObserver, getReactProps } from '../utils'
+import { addCharacterMutationObserver, controlEvents } from '../utils'
 import { WorkdayBaseInput } from './WorkdayBaseInput'
 import { AnswerValueBackupStrings } from '../../../MoreInfoPopup/AnswerDisplay/AnswerValueDisplay/AnswerValueBackupStrings'
 
@@ -44,7 +45,8 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
   }
 
   currentValue(): string | null {
-    return this.buttonElement.innerText
+    const value = this.buttonElement.innerText.trim()
+    return value.toLowerCase() === 'select one' ? '' : value
   }
 
   openDropdown() {
@@ -63,12 +65,11 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
   closeDropdown() {
     if (this.dropdownIsOpen) {
       this.buttonElement.click()
-      this.buttonElement.click()
     }
   }
 
   private get dropdownIsOpen(): boolean {
-    return this.buttonElement.hasAttribute('aria-expanded')
+    return this.buttonElement.getAttribute('aria-expanded') === 'true'
   }
 
   get dropdownId(): string {
@@ -104,6 +105,20 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
     return XPATH
   }
 
+  async clear(): Promise<void> {
+    if (!this.currentValue()) return
+    this.openDropdown()
+    try {
+      const dropdown = await this.dropdownElement()
+      const placeholder = dropdown && getElements(dropdown, './/li').find(option => option.innerText.trim().toLowerCase() === 'select one')
+      if (!placeholder) throw new Error('This dropdown has no empty option')
+      placeholder.click()
+      this.triggerReactUpdate()
+    } finally {
+      this.closeDropdown()
+    }
+  }
+
   /**
    * ### Storage Format
    * Since dropdowns don't always have the same choices, the user can save backup answers.
@@ -113,14 +128,17 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
    *
    */
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answers = await this.answer()
-      await scrollBack(async () => {
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answers = await guard.wait(this.answer())
+      await guard.wait(scrollBack(async () => {
+        guard.check()
         for (const answer of answers) {
           const answerList = answer.answer
           this.openDropdown()
-          await sleep(50)
-          const dropdownElement = await this.dropdownElement()
+          await guard.wait(sleep(50))
+          const dropdownElement = await guard.wait(this.dropdownElement())
           if (dropdownElement) {
             while (answerList.length > 0) {
               const answer = answerList.shift()
@@ -128,7 +146,7 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
               const answerElement = getElement(dropdownElement, XPATH)
 
               if (answerElement) {
-                getReactProps(answerElement).onClick({
+                controlEvents(answerElement).onClick({
                   preventDefault: () => {},
                 })
                 this.closeDropdown()
@@ -138,7 +156,7 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
           }
         }
         this.closeDropdown()
-      })
-    })
+      }))
+    }))
   }
 }

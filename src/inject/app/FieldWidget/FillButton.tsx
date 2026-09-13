@@ -13,6 +13,7 @@ export const FillButton: FC = () => {
       onClick={onClick}
       disabled={isDisabled}
       title={isFilled ? 'Field matches a saved answer.' : 'Autofill'}
+      aria-label={isFilled ? 'Field matches a saved answer' : 'Autofill field'}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -26,7 +27,6 @@ export const FillButton: FC = () => {
         // The colour is the state. A separate tick badge said the same thing
         // twice and made the widget wider than it needed to be.
         color: isFilled ? '#2e7d32' : '#78909c',
-        outline: 'none',
       }}
     >
       <AutoFixHighIcon

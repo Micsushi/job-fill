@@ -4,6 +4,7 @@ import { getElement } from '@src/shared/utils/getElements'
 import { dateCompare } from '../utils/dateUtils'
 import { GreenhouseBaseInput } from './GreenhouseBaseInput'
 import { xpaths } from './xpaths'
+import { fillReactTextInput } from '../utils'
 
 export class MonthYear extends GreenhouseBaseInput<any> {
   static XPATH = xpaths.MONTH_YEAR
@@ -56,15 +57,15 @@ export class MonthYear extends GreenhouseBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (answers.length > 0) {
-      await fieldFillerQueue.enqueue(async () => {
+      await guard.wait(fieldFillerQueue.enqueue(async () => {
+        guard.check()
         const [month, year] = answers[0].answer
-        this.monthInputElement.value = month
-        this.monthInputElement.dispatchEvent(new InputEvent('input'))
-        this.yearInputElement.value = year
-        this.yearInputElement.dispatchEvent(new InputEvent('input'))
-      })
+        fillReactTextInput(this.monthInputElement, month)
+        fillReactTextInput(this.yearInputElement, year)
+      }))
     }
   }
 }

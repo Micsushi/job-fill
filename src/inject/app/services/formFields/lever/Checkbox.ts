@@ -35,10 +35,11 @@ export class Checkbox extends LeverBaseInput<string[]> {
   }
 
   async fill(): Promise<void> {
-    const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    const answers = await guard.wait(this.answer())
     if (answers.length > 0) {
-      const answerVals = answers.map((a) =>
-        String(a.answer ?? '')
+      const answerVals = answers.flatMap(a => Array.isArray(a.answer) ? a.answer : [a.answer]).map(value =>
+        String(value ?? '')
           .trim()
           .toLowerCase()
       )

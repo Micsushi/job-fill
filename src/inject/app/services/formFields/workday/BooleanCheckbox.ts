@@ -61,17 +61,19 @@ export class BooleanCheckbox extends WorkdayBaseInput<boolean> {
    * before ending the function and allowing the react app to update.
    */
   async fill(): Promise<void> {
-    await fieldFillerQueue.enqueue(async () => {
-      const answer = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+      const answer = await guard.wait(this.answer())
       const isFilled = this.isFilled(this.currentValue(), answer.map(a=> a.answer))
         if (answer.length > 0 && !isFilled) {
           const initialValue = this.currentValue()
           this.checkboxElement().click()
-          await waitForElement(
+          await guard.wait(waitForElement(
             this.element,
             this.currentStateXpath(!initialValue)
-          )
+          ))
         }
-      })
+      }))
   }
 }

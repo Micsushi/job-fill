@@ -6,6 +6,7 @@ import { DeleteIcon, EditIcon } from '@src/shared/utils/icons'
 import { sentenceCase } from '@src/shared/utils/strings'
 import { contentScriptAPI } from '../../services/contentScriptApi'
 import { t } from '../tokens'
+import { AnswerOptions } from '@src/shared/utils/react/AnswerOptions'
 
 const iconButtonSx = {
   color: t.textMuted,
@@ -35,13 +36,6 @@ export const AnswerDisplayComponent: FC<{ id: number }> = ({ id }) => {
   if (!entry) return null
   const { editedAnswer, originalAnswer, editable, error, isNew } = entry
 
-  const toggleConfirmWithEnter = async () => {
-    await contentScriptAPI.send('updateAnswer', {
-      ...originalAnswer,
-      confirmWithEnter: !originalAnswer.confirmWithEnter,
-    })
-    await init()
-  }
 
   return (
     <Box
@@ -182,33 +176,10 @@ export const AnswerDisplayComponent: FC<{ id: number }> = ({ id }) => {
             <backend.answerValue.displayComponent id={id} />
           </Box>
 
-          {!isNew && (
-            <Button
-              size="small"
-              onClick={toggleConfirmWithEnter}
-              title="Some controls only accept a typed value once you press Enter."
-              sx={{
-                font: t.fontMeta,
-                textTransform: 'none',
-                px: 0.75,
-                py: 0.125,
-                mt: 0.5,
-                minWidth: 0,
-                border: `1px solid ${
-                  originalAnswer.confirmWithEnter ? t.accent : t.border
-                }`,
-                borderRadius: '999px',
-                color: originalAnswer.confirmWithEnter ? t.accent : t.textMuted,
-                backgroundColor: originalAnswer.confirmWithEnter
-                  ? t.accentSoft
-                  : 'transparent',
-              }}
-            >
-              {originalAnswer.confirmWithEnter
-                ? 'Presses Enter after filling'
-                : 'Press Enter after filling'}
-            </Button>
-          )}
+          {!isNew && <AnswerOptions value={originalAnswer} onSave={async options => {
+            await contentScriptAPI.send('updateAnswer', { ...originalAnswer, ...options })
+            await init()
+          }} />}
         </>
       )}
     </Box>

@@ -3,7 +3,7 @@ import { sleep } from "@src/shared/utils/async";
 import fieldFillerQueue from "@src/shared/utils/fieldFillerQueue";
 import { getElement, getElements, waitForElement, } from "@src/shared/utils/getElements";
 import { scrollBack } from "@src/shared/utils/scroll";
-import { fillReactTextInput, getReactProps } from "../utils";
+import { fillReactTextInput, controlEvents } from "../utils";
 import { GreenhouseReactBaseInput } from "./GreenhouseReactBaseInput";
 import { xpaths } from "./xpaths";
 import { answerValueInitList } from "../../../hooks/answerValueInit";
@@ -64,7 +64,7 @@ export class DropdownMultiSearchable extends GreenhouseReactBaseInput<any> {
   }
 
   toggleDropdown(): void {
-    const reactProps = getReactProps(this.menuOpenTriggerDivElement)
+    const reactProps = controlEvents(this.menuOpenTriggerDivElement)
     reactProps?.onMouseUp({
       defaultPrevented: false,
     })
@@ -130,7 +130,7 @@ export class DropdownMultiSearchable extends GreenhouseReactBaseInput<any> {
 
   clearSelection(): void {
     if (this.clearSelectionButtonElement) {
-      const reactProps = getReactProps(this.clearSelectionButtonElement)
+      const reactProps = controlEvents(this.clearSelectionButtonElement)
       reactProps.onMouseDown({ preventDefault: () => {} })
     }
   }
@@ -144,7 +144,7 @@ export class DropdownMultiSearchable extends GreenhouseReactBaseInput<any> {
       this.element,
       `.//input[@class="select__input"]`
     ) as HTMLInputElement
-    input["reactProps"] = getReactProps(input)
+    input["reactProps"] = controlEvents(input)
     return input
   }
 
@@ -167,9 +167,12 @@ export class DropdownMultiSearchable extends GreenhouseReactBaseInput<any> {
   }
 
   async fill(): Promise<void> {
-    await scrollBack(async () => {
-      await fieldFillerQueue.enqueue(async () => {
-        const answers = await this.answer()
+    const guard = this.captureFillGuard()
+    await guard.wait(scrollBack(async () => {
+        guard.check()
+      await guard.wait(fieldFillerQueue.enqueue(async () => {
+      guard.check()
+        const answers = await guard.wait(this.answer())
         if (answers.length > 0) {
           this.clearSelection()
           this.openDropdown()
@@ -179,9 +182,9 @@ export class DropdownMultiSearchable extends GreenhouseReactBaseInput<any> {
               break
             }
             fillReactTextInput(this.searchInputElement, answerValue)
-            const correctAnswerElement = await this.waitForCorrectAnswerElement(
+            const correctAnswerElement = await guard.wait(this.waitForCorrectAnswerElement(
               answerValue
-            )
+            ))
             if (correctAnswerElement) {
               correctAnswerElement.click()
               break
@@ -189,8 +192,8 @@ export class DropdownMultiSearchable extends GreenhouseReactBaseInput<any> {
           }
         }
         this.closeDropdown()
-      })
-    })
+      }))
+    }))
   }
 }
 

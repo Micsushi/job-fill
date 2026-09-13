@@ -19,6 +19,6 @@ export const RegisterInputs = async (node: Node = document) => {
     `.//form[@id="application-form" or contains(@class, "application-form")]`
   )
   if (form) {
-    Promise.all(inputs.map((i) => i.autoDiscover(node)))
+    await Promise.all(inputs.map((i) => i.autoDiscover(node)))
   }
 }

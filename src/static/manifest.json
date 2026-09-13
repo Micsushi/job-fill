@@ -26,22 +26,10 @@
       "all_frames": true
     }
   ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "inject.js"
-      ],
-      "matches": [
-        "https://*.myworkdayjobs.com/*",
-        "https://*.myworkdaysite.com/*",
-        "https://*.greenhouse.io/*",
-        "https://jobs.lever.co/*",
-        "https://*.lever.co/*"
-      ],
-      "all_frames": true
-    }
-  ],
   "permissions": [
+    "webNavigation",
+    "activeTab",
+    "scripting",
     "storage",
     "unlimitedStorage"
   ],

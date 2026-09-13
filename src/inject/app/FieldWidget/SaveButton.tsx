@@ -1,5 +1,10 @@
 import React, { FC, CSSProperties } from 'react'
-import { SaveIcon, ChangeCircleIcon } from '@src/shared/utils/icons'
+import {
+  SaveIcon,
+  PostAddIcon,
+  SyncAltIcon,
+  DeleteIcon,
+} from '@src/shared/utils/icons'
 import { useAppContext } from '../AppContext'
 
 const baseStyle: CSSProperties = {
@@ -12,7 +17,6 @@ const baseStyle: CSSProperties = {
   background: 'none',
   cursor: 'pointer',
   padding: '0',
-  outline: 'none',
 }
 
 const iconStyle: CSSProperties = {
@@ -23,7 +27,7 @@ const iconStyle: CSSProperties = {
 
 export const SaveButton: FC = () => {
   const {
-    saveButton: { clickHandler, replaceHandler, hasExistingAnswers },
+    saveButton: { clickHandler, replaceHandler, deleteHandler, hasExistingAnswers },
   } = useAppContext()
 
   // Nothing stored yet: one button, no ambiguity to resolve.
@@ -33,6 +37,7 @@ export const SaveButton: FC = () => {
         type="button"
         onClick={() => clickHandler()}
         title="Save current value as answer."
+        aria-label="Save current value as answer"
         style={{ ...baseStyle, color: '#78909c' }}
       >
         <SaveIcon style={iconStyle} />
@@ -40,26 +45,38 @@ export const SaveButton: FC = () => {
     )
   }
 
-  // Already has answers, so saving is two different intents and gets two
-  // buttons rather than one that silently picks for you. The lit colour is
-  // what says "this field has saved answers".
+  // Already has answers:
+  // - Add additional answer (+)
+  // - Replace displayed answers (sync/arrows)
+  // - Delete displayed answers for this question (trash bin)
   return (
     <>
       <button
         type="button"
         onClick={() => clickHandler()}
         title="Save as an additional answer (keeps the ones already saved)."
+        aria-label="Save as an additional answer"
         style={{ ...baseStyle, color: '#1976d2' }}
       >
-        <SaveIcon style={iconStyle} />
+        <PostAddIcon style={iconStyle} />
       </button>
       <button
         type="button"
         onClick={() => replaceHandler()}
-        title="Replace all saved answers with the current value."
+        title="Replace displayed saved answers with the current value."
+        aria-label="Replace displayed saved answers"
         style={{ ...baseStyle, color: '#ef6c00' }}
       >
-        <ChangeCircleIcon style={iconStyle} />
+        <SyncAltIcon style={iconStyle} />
+      </button>
+      <button
+        type="button"
+        onClick={() => deleteHandler()}
+        title="Delete displayed saved answers for this question."
+        aria-label="Delete displayed saved answers"
+        style={{ ...baseStyle, color: '#d32f2f' }}
+      >
+        <DeleteIcon style={iconStyle} />
       </button>
     </>
   )
