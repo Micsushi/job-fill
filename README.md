@@ -26,6 +26,11 @@ Install the extension locally by going to your chrome extensions page by pasting
 and clicking the **Load unpacked** button on the top left of the page, choosing the **dist**
 folder in the package and hitting ok.
 
+To update an existing unpacked installation, rebuild `dist`, then use that
+extension's circular **Reload** arrow on **chrome://extensions/**. Do not remove
+the extension to update it: removal can delete answers in `chrome.storage.local`.
+Reload the application tab afterward so it uses the rebuilt content script.
+
 ![how to load unpacked](https://github.com/berellevy/job_app_filler/blob/main/docs/load_unpacked.gif)
 
 ## Verify local changes
