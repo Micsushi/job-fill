@@ -1,4 +1,10 @@
 import { getElements } from '@src/shared/utils/getElements'
+import { Answer } from '@src/shared/utils/types'
+
+/** Ordered alternatives for single-choice controls, including saved backups. */
+export const answerChoices = (answers: Answer[]): string[] =>
+  answers.flatMap(({ answer }) => Array.isArray(answer) ? answer : [answer])
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
 
 /**
  * Native events work across isolated worlds without exposing page functions

@@ -6,7 +6,7 @@ import {
   waitForElement,
 } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
-import { controlEvents } from '../utils'
+import { controlEvents, answerChoices } from '../utils'
 import { GreenhouseReactBaseInput } from './GreenhouseReactBaseInput'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
@@ -162,8 +162,7 @@ export class AddressSearchable extends GreenhouseReactBaseInput<any> {
           this.clearSelection()
           this.openDropdown()
           const reactProps = controlEvents(this.searchInputElement)
-          for (const storedAnswer of answers) {
-            const answerValue = storedAnswer.answer[0]
+          for (const answerValue of answerChoices(answers)) {
             this.searchInputElement.value = answerValue
             reactProps?.onChange({ currentTarget: this.searchInputElement })
             const correctAnswerElement = await guard.wait(this.waitForCorrectAnswerElement(

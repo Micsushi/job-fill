@@ -2,7 +2,7 @@ import { AnswerValueBackupStrings } from "../../../MoreInfoPopup/AnswerDisplay/A
 import { sleep } from "@src/shared/utils/async";
 import fieldFillerQueue from "@src/shared/utils/fieldFillerQueue";
 import { getElement, getElements } from "@src/shared/utils/getElements";
-import { controlEvents } from "../utils";
+import { controlEvents, answerChoices } from "../utils";
 import { GreenhouseReactBaseInput } from "./GreenhouseReactBaseInput";
 import { xpaths } from "./xpaths";
 import { answerValueInitList } from "../../../hooks/answerValueInit";
@@ -162,8 +162,7 @@ export class Dropdown extends GreenhouseReactBaseInput<any> {
         this.openDropdown()
         await guard.wait(sleep(100))
         const {answerElements} = this
-        for (const storedAnswer of answers) {
-          const answerValue = storedAnswer.answer[0]
+        for (const answerValue of answerChoices(answers)) {
           if (!answerValue) {
             break
           }

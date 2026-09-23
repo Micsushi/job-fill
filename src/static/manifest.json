@@ -27,6 +27,7 @@
     }
   ],
   "permissions": [
+    "contextMenus",
     "webNavigation",
     "activeTab",
     "scripting",

@@ -47,6 +47,8 @@ export type Answer<T = any> = {
   keywords?: string[]
   /** When matchRule is 'keywords', whether 'all' keywords are required or 'any' matches. */
   keywordsMode?: KeywordsMode
+  /** Limits a generic work-eligibility answer to this country. */
+  questionCountry?: string
 }
 
 /**

@@ -26,6 +26,8 @@ export const anchorWidget = (root: HTMLElement, anchor: HTMLElement): void => {
     position: 'absolute',
     top: '0',
     right: '0',
+    // Keep the toolbar above the field's anchor instead of over its input.
+    transform: 'translateY(-100%)',
     // Above the page's own chrome, below nothing we care about.
     zIndex: '2147483000',
     display: 'inline-flex',

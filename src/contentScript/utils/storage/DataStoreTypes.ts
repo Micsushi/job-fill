@@ -26,6 +26,8 @@ export type NewAnswer = {
   keywords?: string[]
   /** When matchRule is 'keywords', whether 'all' keywords are required or 'any' matches. */
   keywordsMode?: KeywordsMode
+  /** Limits a generic work-eligibility answer to this country. */
+  questionCountry?: string
 }
 export type SavedAnswer = NewAnswer & {
   id: number

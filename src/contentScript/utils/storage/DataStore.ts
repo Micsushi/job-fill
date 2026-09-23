@@ -13,6 +13,7 @@ const matchingMetadata = (raw: any): Partial<NewAnswer> => ({
   ...(typeof raw.matchPhrase === 'string' ? { matchPhrase: raw.matchPhrase } : {}),
   ...(Array.isArray(raw.keywords) ? { keywords: raw.keywords.filter((value: any) => typeof value === 'string') } : {}),
   ...(['all', 'any'].includes(raw.keywordsMode) ? { keywordsMode: raw.keywordsMode } : {}),
+  ...(typeof raw.questionCountry === 'string' ? { questionCountry: raw.questionCountry.trim() } : {}),
 })
 
 export const convert106To1010 = (
@@ -137,6 +138,52 @@ const tokenSymmetry = (a: Set<string>, b: Set<string>): number => {
  */
 const MIN_TOKEN_SYMMETRY = 0.5
 
+const countryIn = (label: string): string => {
+  const match = label.match(/\b(?:canada|united states|usa|united kingdom|australia)\b/i) ||
+    label.replace(/\./g, '').match(/\b(?:US|UK)\b/)
+  // Keep an unlisted named country distinct too; never turn two unfamiliar
+  // destinations into the same generic question.
+  const named = match || label.match(/\b(?:in|within)\s+(?!the\b|a\b|an\b|this\b|any\b|your\b|which\b|country\b|countries\b)([a-z]+)\b/i)
+  if (!named) return ''
+  const name = (named[1] || named[0]).toLowerCase().replace(/\./g, '')
+  return name === 'us' || name === 'usa' ? 'united states' : name === 'uk' ? 'united kingdom' : name
+}
+
+const screeningTopic = (label: string): string => {
+  const text = normalizeFieldName(label)
+  if (/\b(not|never|no|without|unable|unwilling)\b/.test(text)) return ''
+  if (/\b(sponsor(?:ship|ed)?|visa)\b/.test(text)) {
+    return /\b(sponsor(?:ship|ed)?)\b/.test(text) && /\b(need|require|seeking|request|employer)\b/.test(text) ? 'sponsorship' : ''
+  }
+  if (/\bwork\b/.test(text) && /\b(entitled|authori[sz]ed|eligible|permission|right)\b/.test(text)) return 'work-authorization'
+  if (/\b(relocat\w*|move)\b/.test(text) && /\b(willing|open|able|comfortable|prepared)\b/.test(text)) return 'relocation'
+  if (/\bbackground\b/.test(text) && /\b(check|screen\w*|verification)\b/.test(text) &&
+      /\b(willing|consent|agree|undergo|complete|through)\b/.test(text)) return 'background-check'
+  if (/\bhybrid\b/.test(text) && /\b(willing|open|able|comfortable|prepared)\b/.test(text)) return 'hybrid-work'
+  return ''
+}
+
+const sameScreeningQuestion = (query: string, candidate: string, country = ''): boolean | null => {
+  const topic = screeningTopic(query)
+  const savedTopic = screeningTopic(candidate)
+  if (!topic && !savedTopic) return null
+  if (!topic || topic !== savedTopic) return false
+  if (topic === 'relocation') {
+    // A move to a named destination is a different commitment.
+    if (/\b(?:relocat\w*|move)\s+to\s+\w/.test(query.toLowerCase()) ||
+        /\b(?:relocat\w*|move)\s+to\s+\w/.test(candidate.toLowerCase())) return false
+    return true
+  }
+  if (topic === 'background-check') return true
+  if (topic === 'hybrid-work') {
+    const days = (label: string) => label.match(/\b\d+(?:\s*[-–]\s*\d+)?\s+days?\b/i)?.[0].replace(/\s+/g, '') || ''
+    return days(query) === days(candidate)
+  }
+  const queryCountry = countryIn(query)
+  const savedCountry = countryIn(candidate) || (country ? countryIn(`in ${country}`) : '')
+  return Boolean(queryCountry && queryCountry === savedCountry)
+}
+
 export function areFieldNamesCompatible(
   query: string,
   candidate: string
@@ -146,6 +193,22 @@ export function areFieldNamesCompatible(
 
   if (!q || !c) return false
   if (q === c) return true
+
+  const screening = sameScreeningQuestion(query, candidate)
+  if (screening !== null) return screening
+
+  const nameRole = (label: string): string => {
+    if (!/\b(name|surname|forename)\b/.test(label) ||
+        /\b(company|employer|school|organization|institution)\b/.test(label)) return ''
+    if (/\b(preferred|chosen|nickname)\b/.test(label)) return 'preferred'
+    const first = /\b(first|given|forename)\b/.test(label)
+    const last = /\b(last|family|surname)\b/.test(label)
+    if (/\b(full|complete)\b/.test(label) || (first && last)) return 'full'
+    return first ? 'first' : last ? 'last' : 'unspecified'
+  }
+  const queryNameRole = nameRole(q)
+  const savedNameRole = nameRole(c)
+  if (queryNameRole && savedNameRole && queryNameRole !== savedNameRole) return false
 
   // Scope check before the topical rules below. Without it a fuzzy index hit
   // on a single shared word is enough to pair unrelated questions.
@@ -221,12 +284,16 @@ export function areFieldNamesCompatible(
  * guaranteed. Drop anything that can't be stored safely rather than letting
  * it into the store, where the fill logic would dereference it later.
  */
-const TEXT_FIELD_TYPES = new Set(['TextInput', 'LeverTextInput', 'LeverTextarea'])
+const TEXT_FIELD_TYPES = new Set(['TextInput', 'TextArea', 'LeverTextInput', 'LeverTextarea'])
 export const areFieldTypesCompatible = (query: string, candidate: string): boolean =>
   query === candidate || (TEXT_FIELD_TYPES.has(query) && TEXT_FIELD_TYPES.has(candidate))
 
 export const matchesAnswerRule = (query: string, record: SavedAnswer): boolean => {
   const text = normalizeFieldName(query)
+  if (!record.matchRule && record.questionCountry) {
+    const screening = sameScreeningQuestion(query, record.fieldName, record.questionCountry)
+    if (screening !== null) return screening
+  }
   if (record.matchRule === 'exact') return text === normalizeFieldName(record.fieldName)
   if (record.matchRule === 'starts_with') {
     const phrase = normalizeFieldName(record.matchPhrase || '')
@@ -449,12 +516,25 @@ export class DataStore {
     })
     const trim = (entries: HistoryEntry[]) =>
       entries.filter(e => JSON.stringify(e).length <= MAX_PERSISTED_ENTRY_BYTES)
-    await chrome.storage.local.set({
-      [this.name]: data,
-      [`${this.name}_backup`]: { ...data, updatedAt: new Date().toISOString(), recordCount: data.store.length },
-      [`${this.name}_history`]: structuredClone({ past: trim(this.past), future: trim(this.future) }),
-    })
-    await saveToPermanentDb(data.store.map(([, record]) => record), data.autoIncrement)
+    const primary = { [this.name]: data }
+    try {
+      await chrome.storage.local.set({
+        ...primary,
+        [`${this.name}_backup`]: { ...data, updatedAt: new Date().toISOString(), recordCount: data.store.length },
+        [`${this.name}_history`]: structuredClone({ past: trim(this.past), future: trim(this.future) }),
+      })
+    } catch (error) {
+      // A large backup/history mirror must not make the answer itself unsaveable.
+      // Keep the last good mirror for recovery and commit the primary snapshot.
+      console.warn('Job Fill: secondary storage snapshot failed; saving answers only', error)
+      await chrome.storage.local.set(primary)
+    }
+    try {
+      await saveToPermanentDb(data.store.map(([, record]) => record), data.autoIncrement)
+    } catch (error) {
+      // IndexedDB is a recovery mirror, not the write acknowledged to the user.
+      console.warn('Job Fill: permanent answer mirror failed', error)
+    }
   }
 
   // Load the store and current ID from chrome.storage.local with automatic recovery
@@ -854,6 +934,11 @@ export class DataStore {
 
   search({ fieldName, section, fieldType }: FieldPath): SavedAnswer[] {
     const limit = 10
+    // Older Workday builds appended a second index to numbered headings.
+    const canonicalSection = (value: string) =>
+      value.replace(/^(Work Experience \d+) (\d+)$/i, (full, first, last) =>
+        first.endsWith(` ${last}`) ? first : full
+      )
     // get matches
     const exactMatches = this.exactSearch(fieldName)
     const tsMatches = this.tsSearch(fieldName)
@@ -864,9 +949,18 @@ export class DataStore {
       (record.matchRule === 'starts_with' || record.matchRule === 'keywords' || record.nonExactMatch) && matchesAnswerRule(fieldName, record)
     ).map(record => ({ ...record, matchType: record.matchRule || 'Non-exact' })))
     this.pushResults(results, tsMatches)
+    // Synonyms can share no index tokens ("right to work" / "legally entitled").
+    if (screeningTopic(fieldName)) this.pushResults(results, Array.from(this.store.values()).filter(record =>
+      !record.matchRule && sameScreeningQuestion(fieldName, record.fieldName, record.questionCountry) === true
+    ).map(record => ({ ...record, matchType: 'Screening question' })))
     // filter matches
     const filteredResults = results.filter((answer: SavedAnswer) => {
-      return areFieldTypesCompatible(fieldType, answer.fieldType) && answer.section === section && matchesAnswerRule(fieldName, answer)
+      const booleanChoice = /^(yes|no)$/i.test(String(answer.answer ?? '')) &&
+        ['LeverRadioGroup', 'BooleanRadio', 'LeverDropdown'].includes(fieldType) &&
+        ['LeverRadioGroup', 'BooleanRadio', 'LeverDropdown'].includes(answer.fieldType) &&
+        sameScreeningQuestion(fieldName, answer.fieldName, answer.questionCountry) === true
+      return (areFieldTypesCompatible(fieldType, answer.fieldType) || booleanChoice) &&
+        canonicalSection(answer.section) === canonicalSection(section) && matchesAnswerRule(fieldName, answer)
     })
     return filteredResults.slice(0, limit)
   }

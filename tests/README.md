@@ -47,9 +47,20 @@ The remaining-control suites cover classic/React Greenhouse address and multisel
 
 ## Permission boundary
 
-The integrated implementation adds `activeTab` and `scripting` for explicit Fill on otherwise unrecognized sites. It injects only into captured documents that lack a receiver, never on Clear or from a host-page message. Host permissions remain unchanged. Actual toolbar invocation grants differ from opening `popup.html` in a tab: the fixture suite does not claim to test the former on arbitrary origins. Review the permissions before installed use or publication.
+The integrated implementation adds `activeTab`, `scripting`, and `contextMenus` for explicit Fill on otherwise unrecognized sites. The right-click menu and popup action share the same Fill path. It injects only into captured documents that lack a receiver, never on Clear or from a host-page message. Host permissions remain unchanged. Actual toolbar or right-click invocation grants differ from opening `popup.html` in a tab: the fixture suite does not claim to test those grants on arbitrary origins. Review the permissions before installed use or publication.
 
 ## Integrated checks
+
+`browser-body-replacement.js` verifies automatic discovery after the host replaces
+its body during hydration. `browser-generic-repeats.js` checks saved employers
+and links across dynamic additions, including an unanswered third entry and a
+second Fill. `browser-workday-experience.js` checks filling the first experience
+before adding the second, leaving an unanswered third entry blank, and filling
+again without changing prior entries. These scripts are standalone CLI fixtures.
+
+The generic, controls and matrix suites include an unavailable first dropdown
+choice followed by a valid saved backup. Storage failure fixtures reject both
+the mirrored write and its primary-only retry before checking draft preservation.
 
 Run `node --test tests/fill-race.cjs tests/matching.cjs` for storage, matching, cancellation and targeted manual injection checks. There are 13 distinct checks; the two entrypoints repeat eight shared tests (21 passing executions).
 

@@ -5,6 +5,7 @@ import { GreenhouseBaseInput } from './GreenhouseBaseInput'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
 import { EditableAnswer } from '../../../hooks/useEditableAnswerState'
+import { answerChoices } from '../utils'
 
 export class DropdownSearchable extends GreenhouseBaseInput<any> {
   static XPATH = xpaths.DROPDOWN_SEARCHABLE
@@ -108,8 +109,7 @@ export class DropdownSearchable extends GreenhouseBaseInput<any> {
     await guard.wait(fieldFillerQueue.enqueue(async () => {
       guard.check()
       if (answers.length > 0) {
-        for (const answer of answers) {
-          const answerValue = answer.answer[0]
+        for (const answerValue of answerChoices(answers)) {
           this.openDropdown()
           if (await guard.wait(this.dropdownElement.selectCorrectAnswer(answerValue, guard.check))) {
             break

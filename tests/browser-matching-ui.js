@@ -14,7 +14,7 @@ async page => {
   await item.getByRole('button',{name:'Save matching settings',exact:true}).click()
   await item.getByRole('alert').filter({hasText:'Enter at least one keyword.'}).waitFor()
   await item.getByLabel('Keywords, separated by commas').fill('first, name')
-  await worker.evaluate(()=>{const original=chrome.storage.local.set.bind(chrome.storage.local);chrome.storage.local.set=async()=>{chrome.storage.local.set=original;throw Error('Synthetic failed write')}})
+  await worker.evaluate(()=>{const original=chrome.storage.local.set.bind(chrome.storage.local);let remaining=2;chrome.storage.local.set=async(...args)=>{if(--remaining===0)chrome.storage.local.set=original;throw Error('Synthetic failed write')}})
   await item.getByRole('button',{name:'Save matching settings',exact:true}).click()
   await item.getByRole('alert').filter({hasText:'Settings were not saved.'}).waitFor()
   check(await item.getByLabel('Keywords, separated by commas').inputValue()==='first, name','Failed matching save lost draft')
@@ -27,6 +27,15 @@ async page => {
   check(await item.getByText('Settings saved.',{exact:true}).count()===0,'Dirty settings falsely marked saved')
   await request('undoAnswer')
   check((await request('getAll')).data.find(r=>r.id===row.id).matchRule==='exact','Saved matching undo failed')
+  const legal=(await request('addRecord',{fieldName:'Are you legally entitled to work in the country you are applying for?',fieldType:'LeverRadioGroup',section:'',answer:'Yes'})).data
+  await popup.getByRole('button',{name:'Close',exact:true}).click()
+  await popup.getByRole('button',{name:'Manage',exact:true}).click()
+  const legalItem=popup.locator('ul > .MuiPaper-root').filter({hasText:'Are you legally entitled to work in the country you are applying for?'})
+  await legalItem.getByRole('button',{name:'Edit answer',exact:true}).click()
+  await legalItem.locator('summary').click()
+  await legalItem.getByLabel('Country (optional)').fill('Canada')
+  await legalItem.getByRole('button',{name:'Save matching settings',exact:true}).click()
+  check((await request('getAll')).data.find(r=>r.id===legal.id).questionCountry==='Canada','Country scope did not persist')
   await popup.close()
-  return {validation:true,failedSaveKeepsDraft:true,settingsSaveKeepsAnswerDraft:true,truthfulDirtyState:true,undo:true}
+  return {validation:true,failedSaveKeepsDraft:true,settingsSaveKeepsAnswerDraft:true,truthfulDirtyState:true,undo:true,countryScope:true}
 }

@@ -8,6 +8,32 @@ export abstract class WorkdayBaseInput<
   AnswerType
 > extends BaseFormInput<AnswerType> {
 
+  private static readonly HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6, [role="heading"]'
+
+  private static headingIn(element: Element | null): string {
+    return element?.querySelector(WorkdayBaseInput.HEADING_SELECTOR)?.textContent?.trim().replace(/\s+/g, ' ') || ''
+  }
+
+  private repeatingSection(heading: string): { heading: string; index: number } | null {
+    let candidate = this.element.parentElement
+    while (candidate && candidate !== document.body) {
+      const parent = candidate.parentElement
+      if (parent) {
+        const entries = Array.from(parent.children).filter((child): child is HTMLElement =>
+          child instanceof HTMLElement && Boolean(child.querySelector('[data-automation-id^="formField-"]'))
+        )
+        const candidateHeading = WorkdayBaseInput.headingIn(candidate) || heading
+        const matching = entries.filter(entry => WorkdayBaseInput.headingIn(entry) === candidateHeading)
+        const index = matching.indexOf(candidate)
+        if (candidateHeading && index >= 0 && (matching.length > 1 || /\b(experience|employment|education|projects?|websites?|links?)\b/i.test(candidateHeading))) {
+          return { heading: candidateHeading, index }
+        }
+      }
+      candidate = parent
+    }
+    return null
+  }
+
   attachReactApp(
     app: React.ReactNode,
     inputContainer: HTMLElement
@@ -47,12 +73,22 @@ export abstract class WorkdayBaseInput<
   
   public get section(): string {
     const heading = this.sectionLabelElement?.innerText?.trim() || ''
-    if (!heading || /\s+\d+$/.test(heading)) return heading
-    const entry = this.element.closest('fieldset, div[role="group"]')
-    const container = entry?.parentElement
-    if (!entry || !container?.matches('[data-automation-id*="panelSet"], [data-automation-id*="formSection"], [data-automation-id*="section"]')) return heading
-    const entries = Array.from(container.children).filter(child => child.matches('fieldset, div[role="group"]'))
-    return entries.includes(entry) ? `${heading} ${entries.indexOf(entry) + 1}` : heading
+    if (/\s+\d+$/.test(heading)) return heading
+    if (heading) {
+      const entry = this.element.closest('fieldset, div[role="group"]')
+      const container = entry?.parentElement
+      if (entry && container?.matches('[data-automation-id*="panelSet"], [data-automation-id*="formSection"], [data-automation-id*="section"]')) {
+        const entries = Array.from(container.children).filter(child => child.matches('fieldset, div[role="group"]'))
+        if (entries.includes(entry)) return `${heading} ${entries.indexOf(entry) + 1}`
+      }
+    }
+    const repeated = this.repeatingSection(heading)
+    // Some Workday entries already include their number in the heading.
+    return repeated
+      ? /\s+\d+$/.test(repeated.heading)
+        ? repeated.heading
+        : `${repeated.heading} ${repeated.index + 1}`
+      : heading
   }
 
   /**

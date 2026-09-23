@@ -1,4 +1,4 @@
-# Job Fill 2.1.2
+# Job Fill 2.1.3
 
 Job Fill is a chrome extension that autofills fields properly
 on tedious job sites such as workday, icims, etc. 
@@ -15,7 +15,8 @@ on tedious job sites such as workday, icims, etc.
 To get started, clone the repo, install the packages and run webpack.
 
 ```bash
-git clone https://github.com/berellevy/job_app_filler.git
+git clone https://github.com/Micsushi/job-fill.git
+cd job-fill
 npm i
 npm start
 ```
@@ -30,6 +31,36 @@ To update an existing unpacked installation, rebuild `dist`, then use that
 extension's circular **Reload** arrow on **chrome://extensions/**. Do not remove
 the extension to update it: removal can delete answers in `chrome.storage.local`.
 Reload the application tab afterward so it uses the rebuilt content script.
+
+On any HTTP(S) form, right-click and choose **Fill page with Job Fill** to
+activate its field controls and fill supported fields. This works even when the
+site is not recognized as a job board. The popup's **Fill page** button uses the
+same manual action. On unrecognized forms, unlabeled fields and fields without a
+reliable saved match stay blank; unsupported controls still need manual entry.
+Neither action submits the form.
+
+## Transfer your saved setup
+
+The popup's **Export** button downloads one JSON backup containing every saved
+answer plus the default resume and cover letter. Keep this file private: it can
+contain personal information and document contents, and it is intentionally
+excluded from Git.
+
+To use the same setup on another computer:
+
+1. Clone this repository and run the Quickstart steps above.
+2. Open `chrome://extensions/`, enable **Developer mode**, choose **Load
+   unpacked**, and select the generated `dist` folder.
+3. Open Job Fill from the browser toolbar, choose **Import**, and select the
+   exported `job_fill_backup_YYYY-MM-DD.json` file.
+4. Keep **Merge (Recommended)** selected to preserve anything already saved on
+   that computer, then choose **Confirm Import**.
+5. Open a job application, choose **Fill page**, and review every field before
+   submitting it.
+
+Use **Replace Entire Database** only when the imported backup should replace all
+answers and default documents already stored on that browser profile. Older
+answer-only exports remain importable; they do not remove existing documents.
 
 ![how to load unpacked](https://github.com/berellevy/job_app_filler/blob/main/docs/load_unpacked.gif)
 

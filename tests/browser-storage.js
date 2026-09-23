@@ -13,8 +13,10 @@ async page => {
   const before = (await request('getAll')).data
   await worker.evaluate(() => {
     const original = chrome.storage.local.set.bind(chrome.storage.local)
+    let writes = 0
     chrome.storage.local.set = async values => {
-      chrome.storage.local.set = original
+      // Both the mirrored write and the primary-only retry must fail.
+      if (++writes === 2) chrome.storage.local.set = original
       throw Error('Synthetic failed write')
     }
   })
@@ -32,8 +34,9 @@ async page => {
   await popup.getByLabel('Answer Value', { exact: true }).fill('Keep this draft')
   await worker.evaluate(() => {
     const original = chrome.storage.local.set.bind(chrome.storage.local)
+    let writes = 0
     chrome.storage.local.set = async values => {
-      chrome.storage.local.set = original
+      if (++writes === 2) chrome.storage.local.set = original
       throw Error('Synthetic failed write')
     }
   })

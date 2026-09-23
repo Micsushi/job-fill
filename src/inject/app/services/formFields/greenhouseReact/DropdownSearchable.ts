@@ -6,7 +6,7 @@ import {
   waitForElement,
 } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
-import { controlEvents } from '../utils'
+import { controlEvents, answerChoices } from '../utils'
 import { GreenhouseReactBaseInput } from './GreenhouseReactBaseInput'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
@@ -93,15 +93,13 @@ export class DropdownSearchable extends GreenhouseReactBaseInput<any> {
             const choices = await guard.wait(this.elements.waitForChoices())
             // pagination of lazy answers is 
             if (choices.length < 100) {
-              for (const storedAnswer of answers) {
-                const answerValue = storedAnswer.answer[0]
+              for (const answerValue of answerChoices(answers)) {
                 if (await guard.wait(this.dropdown.fill(answerValue, guard.check))) {
                   break
                 }
               }
             } else {
-              for (const storedAnswer of answers) {
-                const answerValue = storedAnswer.answer[0]
+              for (const answerValue of answerChoices(answers)) {
                 if (await guard.wait(this.dropdown.fillBySearch(answerValue, guard.check))) {
                   break
                 }

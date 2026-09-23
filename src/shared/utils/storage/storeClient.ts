@@ -22,5 +22,5 @@ export const answerStore = {
   cleanUp: () => storeRequest<Awaited<ReturnType<DataStore['cleanUp']>>>('cleanUp'),
   exportDb: () => storeRequest<ReturnType<DataStore['exportDb']>>('exportDb'),
   importDb: (data: any, mode: 'merge' | 'replace') =>
-    storeRequest<Awaited<ReturnType<DataStore['importDb']>>>('importDb', { data, mode }),
+    storeRequest<Awaited<ReturnType<DataStore['importDb']>> & { documentsImported: number }>('importDb', { data, mode }),
 }

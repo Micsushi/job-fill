@@ -3,7 +3,7 @@ async page => {
   const popup = context.pages().find(p => p.url().endsWith('/popup.html'))
   const check = (ok, message) => { if (!ok) throw Error(message) }
   const records = [
-    ['Matrix notes', 'LeverTextarea', 'Notes'], ['Matrix country', 'LeverDropdown', 'Canada'],
+    ['Matrix notes', 'LeverTextarea', 'Notes'], ['Matrix country', 'LeverDropdown', ['Unavailable country', 'Canada']],
     ['Matrix radio', 'LeverRadioGroup', 'Yes'], ['Matrix checks', 'LeverCheckbox', ['A', 'B']],
     ['Matrix false', 'SingleCheckbox', false], ['Matrix true', 'SingleCheckbox', true],
     ['Matrix date', 'MonthYear', ['5', '2024']],

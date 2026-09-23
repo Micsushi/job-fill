@@ -10,3 +10,6 @@ releases
 *_backup*.json
 *job_app_filler_db*.json
 *.db
+job_fill_backup*.json
+.playwright-cli/
+output/

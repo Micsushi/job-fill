@@ -71,7 +71,12 @@ test('numbered sections do not borrow sibling records', async () => {
   const store = new DataStore('synthetic')
   store.loaded = true
   store.add({ fieldName: 'Company', fieldType: 'TextInput', section: 'Work Experience 1', answer: 'Example A' })
+  store.add({ fieldName: 'Job Title', fieldType: 'TextInput', section: 'Work Experience 1 1', answer: 'First role' })
+  store.add({ fieldName: 'Role Description', fieldType: 'TextArea', section: 'Work Experience 2', answer: 'Second role details' })
   assert.equal(store.search({ fieldName: 'Company', fieldType: 'TextInput', section: 'Work Experience 2' }).length, 0)
+  assert.equal(store.search({ fieldName: 'Job Title', fieldType: 'TextInput', section: 'Work Experience 1' })[0].answer, 'First role')
+  assert.equal(store.search({ fieldName: 'Job Title', fieldType: 'TextInput', section: 'Work Experience 2' }).length, 0)
+  assert.equal(store.search({ fieldName: 'Role Description', fieldType: 'TextInput', section: 'Work Experience 2' })[0].answer, 'Second role details')
 })
 
 test('content entrypoint exposes no storage server or main-world bundle', () => {
@@ -86,28 +91,49 @@ test('service worker serializes concurrent callers, protects storage, and persis
   let access
   let listener
   let failWrite = false
+  let failMirrorOnce = true
+  let installedMenu, clickedMenu, menuOptions
+  const menuFills = []
   const chrome = {
     runtime: { id: 'synthetic-extension', getURL: p => 'chrome-extension://synthetic-extension/' + p,
-      onMessage: { addListener: fn => { listener = fn } } },
+      onMessage: { addListener: fn => { listener = fn } },
+      onInstalled: { addListener: fn => { installedMenu = fn } } },
+    contextMenus: { create: options => { menuOptions = options }, onClicked: { addListener: fn => { clickedMenu = fn } } },
     storage: { local: {
       setAccessLevel: async options => { access = options.accessLevel },
       get: async keys => keys === undefined ? structuredClone(memory) : Object.fromEntries(
         (Array.isArray(keys) ? keys : [keys]).map(key => [key, structuredClone(memory[key])])),
-      set: async values => { if (failWrite) throw Error('synthetic storage failure'); await new Promise(r => setTimeout(r, 1)); Object.assign(memory, structuredClone(values)) },
+      set: async values => {
+         if (failWrite) throw Error('synthetic storage failure')
+         if (failMirrorOnce && Object.prototype.hasOwnProperty.call(values, 'answers1010_backup')) {
+           failMirrorOnce = false
+           throw Error('synthetic mirror quota')
+         }
+         await new Promise(r => setTimeout(r, 1))
+         Object.assign(memory, structuredClone(values))
+       },
     } },
   }
   const storageModule = load('src/contentScript/utils/storage/DataStore.ts', {
     '@src/shared/utils/storage/PermanentDb': { saveToPermanentDb: async () => true, loadFromPermanentDb: async () => null },
   }, { chrome })
+  const documentModule = load('src/shared/utils/storage/defaultDocuments.ts', {}, { chrome })
   const dependencies = {
     '@src/contentScript/utils/storage/DataStore': storageModule,
     '@src/contentScript/utils/storage/Answers1010': { migrate1010: async () => {} },
     '@src/contentScript/utils/storage/migrateEducationSectionNames': { migrateEducation: async () => {} },
     '@src/shared/utils/storage/storeClient': { STORE_MESSAGE: 'JAF_STORE' },
-    '@src/shared/utils/storage/defaultDocuments': {},
+    '@src/shared/utils/storage/defaultDocuments': documentModule,
+    '@src/shared/utils/pageActions': { runTabAction: async (tabId, action) => { menuFills.push([tabId, action]); return { changed: 0 } } },
   }
   const start = () => load('src/background/background.ts', dependencies, { chrome })
   start()
+  installedMenu()
+  assert.equal(menuOptions.id, 'job-fill-page')
+  clickedMenu({ menuItemId: menuOptions.id }, { id: 12 })
+  clickedMenu({ menuItemId: 'other' }, { id: 12 })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(menuFills, [[12, 'fill']])
   const sender = { id: chrome.runtime.id, url: chrome.runtime.getURL('popup.html') }
   const send = (operation, data, from = sender) => new Promise(resolve => listener({ type: 'JAF_STORE', operation, data }, from, resolve))
   const record = name => ({ fieldName: name, fieldType: 'TextInput', section: '', answer: 'synthetic' })
@@ -124,6 +150,16 @@ test('service worker serializes concurrent callers, protects storage, and persis
   assert.equal((await send('getAll')).data.length, 1)
   assert.equal((await send('redoAnswer')).ok, true)
   assert.equal((await send('getAll')).data.length, 2)
+  const resume = { name: 'resume.txt', type: 'text/plain', size: 6, lastModified: 0, body: 'data:text/plain;base64,cmVzdW1l' }
+  assert.equal((await send('setDocument', { kind: 'resume', file: resume })).ok, true)
+  const exported = (await send('exportDb')).data
+  assert.equal(exported.version, 2)
+  assert.deepEqual(exported.documents.resume, resume)
+  await send('setDocument', { kind: 'resume', file: null })
+  assert.equal((await send('getDocuments')).data.resume, undefined)
+  const imported = (await send('importDb', { mode: 'merge', data: exported })).data
+  assert.equal(imported.documentsImported, 1)
+  assert.deepEqual((await send('getDocuments')).data.resume, resume)
   failWrite = true
   assert.equal((await send('addRecord', record('Failed write'))).ok, false)
   failWrite = false

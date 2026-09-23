@@ -2,8 +2,29 @@ import { DataStore, convert106To1010, convert1010To106, sanitizeImportedRecord }
 import { migrate1010 } from '@src/contentScript/utils/storage/Answers1010'
 import { migrateEducation } from '@src/contentScript/utils/storage/migrateEducationSectionNames'
 import { STORE_MESSAGE } from '@src/shared/utils/storage/storeClient'
-import { documentKindFor, getDefaultDocuments, setDefaultDocument } from '@src/shared/utils/storage/defaultDocuments'
+import {
+  documentKindFor,
+  getDefaultDocuments,
+  importDefaultDocuments,
+  parseDefaultDocuments,
+  setDefaultDocument,
+} from '@src/shared/utils/storage/defaultDocuments'
 import isEqual from 'lodash/isEqual'
+import { runTabAction } from '@src/shared/utils/pageActions'
+
+const FILL_MENU_ID = 'job-fill-page'
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({
+    id: FILL_MENU_ID,
+    title: 'Fill page with Job Fill',
+    contexts: ['all'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  })
+})
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== FILL_MENU_ID || tab?.id === undefined) return
+  void runTabAction(tab.id, 'fill').catch(error => console.warn('Job Fill: right-click fill failed', error))
+})
 
 const answers = new DataStore('answers1010')
 // ponytail: one queue for this small local store; no cross-context snapshot writers.
@@ -33,7 +54,11 @@ async function dispatch(operation: string, data: any) {
   switch (operation) {
     case 'getAll': return answers.getAll()
     case 'history': return { undo: answers.nextUndoLabel(), redo: answers.nextRedoLabel() }
-    case 'exportDb': return answers.exportDb()
+    case 'exportDb': return {
+      ...answers.exportDb(),
+      version: 2,
+      documents: await getDefaultDocuments(),
+    }
     case 'getDocuments': return getDefaultDocuments()
     case 'setDocument':
       if (data?.kind !== 'resume' && data?.kind !== 'coverLetter') throw new Error('Invalid document kind')
@@ -77,9 +102,16 @@ async function dispatch(operation: string, data: any) {
     case 'undoAnswer': return answers.undo()
     case 'redoAnswer': return answers.redo()
     case 'cleanUp': return answers.cleanUp()
-    case 'importDb':
+    case 'importDb': {
       if (data?.mode !== 'merge' && data?.mode !== 'replace') throw new Error('Invalid import mode')
-      return answers.importDb(data.data, data.mode)
+      const hasDocuments = data.data && Object.prototype.hasOwnProperty.call(data.data, 'documents')
+      const documents = hasDocuments ? parseDefaultDocuments(data.data.documents) : null
+      const result = await answers.importDb(data.data, data.mode)
+      const documentsImported = documents
+        ? await importDefaultDocuments(documents, data.mode)
+        : 0
+      return { ...result, documentsImported }
+    }
   }
   throw new Error('Unknown operation')
 }

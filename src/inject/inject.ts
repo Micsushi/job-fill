@@ -54,5 +54,6 @@ export const startFields = async () => {
   listenForUndoShortcut()
   await discoverFields()
   const observer = new MutationObserver(() => { discoverFields().catch(() => {}) })
-  observer.observe(document.body, { childList: true, subtree: true })
+  // Greenhouse hydration can replace body itself, detaching a body observer.
+  observer.observe(document.documentElement, { childList: true, subtree: true })
 }

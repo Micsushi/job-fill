@@ -1,6 +1,7 @@
 import { getElement } from '@src/shared/utils/getElements'
 import stringMatch from '@src/shared/utils/stringMatch'
 import { LeverBaseInput } from './LeverBaseInput'
+import { answerChoices } from '../utils'
 
 export class Dropdown extends LeverBaseInput<string> {
   static XPATH = [
@@ -30,23 +31,24 @@ export class Dropdown extends LeverBaseInput<string> {
     const guard = this.captureFillGuard()
     const answers = await guard.wait(this.answer())
     if (answers.length > 0 && this.selectElement) {
-      const answerVal = String(answers[0].answer ?? '')
-        .trim()
-        .toLowerCase()
       const sel = this.selectElement
-      for (let i = 0; i < sel.options.length; i++) {
-        const opt = sel.options[i]
-        const optText = opt.text.trim().toLowerCase()
-        const optVal = opt.value.trim().toLowerCase()
-        if (
-          optText === answerVal ||
-          stringMatch.exact(optText, answerVal) ||
-          optVal === answerVal
-        ) {
-          sel.selectedIndex = i
-          sel.value = opt.value
-          sel.dispatchEvent(new Event('change', { bubbles: true }))
-          break
+      for (const value of answerChoices(answers)) {
+        const answerVal = value.trim().toLowerCase()
+        for (let i = 0; i < sel.options.length; i++) {
+          const opt = sel.options[i]
+          if (opt.disabled || opt.closest('optgroup[disabled]')) continue
+          const optText = opt.text.trim().toLowerCase()
+          const optVal = opt.value.trim().toLowerCase()
+          if (
+            optText === answerVal ||
+            stringMatch.exact(optText, answerVal) ||
+            optVal === answerVal
+          ) {
+            sel.selectedIndex = i
+            sel.value = opt.value
+            sel.dispatchEvent(new Event('change', { bubbles: true }))
+            return
+          }
         }
       }
     }

@@ -6,7 +6,7 @@ import {
   isVisible,
 } from '../baseFormInput'
 import { anchorWidget, widgetAnchorFor } from '../utils/widgetAnchor'
-import { setNativeChecked, fillReactTextInput } from '../utils'
+import { setNativeChecked, fillReactTextInput, answerChoices } from '../utils'
 
 type GenericControl =
   | HTMLInputElement
@@ -121,11 +121,42 @@ export class GenericInput extends BaseFormInput<any> {
     return clean(labelled || fallback || '')
   }
 
+  private hasReadablePrompt(): boolean {
+    const control = this.control
+    if (control instanceof HTMLInputElement && control.type === 'radio') {
+      return Boolean(clean(control.closest('fieldset')?.querySelector('legend')?.textContent || ''))
+    }
+    const label = GenericInput.labelFor(control)?.cloneNode(true) as HTMLElement | undefined
+    label?.querySelectorAll('.jaf-widget').forEach(widget => widget.remove())
+    const labelledBy = control.getAttribute('aria-labelledby')?.split(/\s+/)
+      .map(id => document.getElementById(id)?.textContent || '').join(' ')
+    return Boolean(clean(labelledBy || control.getAttribute('aria-label') || label?.textContent ||
+      control.getAttribute('placeholder') || ''))
+  }
+
   public get fieldName(): string {
     return GenericInput.nameFor(this.control || this.element as GenericControl)
   }
 
   public get section(): string {
+    const headingFor = (element: Element): string => clean(element.querySelector(':scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > [role="heading"]')?.textContent || '')
+    let entry = this.control.parentElement
+    while (entry && entry !== this.control.form && entry !== document.body) {
+      const heading = headingFor(entry)
+      if (heading) {
+        const peers = Array.from(entry.parentElement?.children || []).filter(child =>
+          headingFor(child) === heading && child.querySelector(CONTROL_SELECTOR))
+        // Number the first experience even before Add another is clicked.
+        if (peers.length > 1 || /\b(experience|employment|education|projects?|websites?|links?)\b/i.test(heading)) {
+          return /\s+\d+$/.test(heading) ? heading : `${heading} ${peers.indexOf(entry) + 1}`
+        }
+      }
+      entry = entry.parentElement
+    }
+    if (this.control instanceof HTMLInputElement && ['radio', 'checkbox'].includes(this.control.type)) return ''
+    const peers = Array.from(document.querySelectorAll<GenericControl>(CONTROL_SELECTOR)).filter(control =>
+      control.form === this.control.form && GenericInput.nameFor(control) === this.fieldName)
+    if (peers.length > 1) return `${this.fieldName} ${peers.indexOf(this.control) + 1}`
     return ''
   }
 
@@ -141,8 +172,13 @@ export class GenericInput extends BaseFormInput<any> {
   }
 
   async answer(path?: FieldPath): Promise<Answer[]> {
+    if (!this.hasReadablePrompt()) return []
     const queryPath = path || this.path
     const answers = await super.answer(queryPath)
+    // Legacy flat answers belong to the first slot only, never every added link.
+    if (!answers.length && queryPath.section === `${this.fieldName} 1`) {
+      return this.answer({ ...queryPath, section: '' })
+    }
     if (answers.length || queryPath.fieldType === 'TextInput') return answers
 
     // Generic controls are often saved from the popup as ordinary text
@@ -229,12 +265,10 @@ export class GenericInput extends BaseFormInput<any> {
       }
 
       if (control instanceof HTMLSelectElement) {
-        const wanted = normalized(value)
-        const option = Array.from(control.options).find(
-          (candidate) =>
-            normalized(candidate.textContent) === wanted ||
-            normalized(candidate.value) === wanted
-        )
+        const option = answerChoices(answers).map(value => Array.from(control.options).find(
+          candidate => !candidate.disabled && !candidate.closest('optgroup[disabled]') &&
+            (normalized(candidate.textContent) === normalized(value) || normalized(candidate.value) === normalized(value))
+        )).find(Boolean)
         if (!option) return
         control.value = option.value
         control.dispatchEvent(new Event('change', { bubbles: true }))

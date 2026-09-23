@@ -3,7 +3,7 @@ async page => {
   const popup = context.pages().find(p => p.url().endsWith('/popup.html'))
   const check = (ok, message) => { if (!ok) throw Error(message) }
   const request = (operation, data) => popup.evaluate(async ({ operation, data }) => chrome.runtime.sendMessage({ type: 'JAF_STORE', operation, data }), { operation, data })
-  check((await request('addRecord', { fieldName: 'Country', fieldType: 'SimpleDropdown', section: '', answer: ['Canada'] })).ok, 'seed select')
+  check((await request('addRecord', { fieldName: 'Country', fieldType: 'SimpleDropdown', section: '', answer: ['Unavailable country', 'Canada'] })).ok, 'seed select')
   check((await request('setDocument', { kind: 'resume', file: { name: 'synthetic.txt', type: 'text/plain', size: 9, lastModified: 0, body: 'data:text/plain;base64,c3ludGhldGlj' } })).ok, 'seed default file')
   const target = await context.newPage()
   const url = 'https://job-boards.greenhouse.io/security/controls'
