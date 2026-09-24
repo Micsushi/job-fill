@@ -40,13 +40,14 @@ export const convert106To1010 = (
 export const convert1010To106 = (
   answer1010: NewAnswer | SavedAnswer
 ): Answer => {
-  const { section, fieldType, fieldName, answer, id, matchType, confirmWithEnter } =
+  const { section, fieldType, fieldName, answer, id, matchType, confirmWithEnter, builtIn } =
     answer1010 as SavedAnswer
   return {
     answer,
     id,
     matchType,
     confirmWithEnter,
+    builtIn,
     ...matchingMetadata(answer1010),
     path: { section, fieldName, fieldType },
   }
@@ -151,16 +152,47 @@ const countryIn = (label: string): string => {
 
 const screeningTopic = (label: string): string => {
   const text = normalizeFieldName(label)
-  if (/\b(not|never|no|without|unable|unwilling)\b/.test(text)) return ''
+  if (/\b(not|never|no|without|unable|unwilling|restriction|prohibited|barred|ineligible|unauthorized)\b/.test(text)) return ''
   if (/\b(sponsor(?:ship|ed)?|visa)\b/.test(text)) {
     return /\b(sponsor(?:ship|ed)?)\b/.test(text) && /\b(need|require|seeking|request|employer)\b/.test(text) ? 'sponsorship' : ''
   }
-  if (/\bwork\b/.test(text) && /\b(entitled|authori[sz]ed|eligible|permission|right)\b/.test(text)) return 'work-authorization'
+  if (/\bwork\b/.test(text) && /\b(entitled|authori[sz](?:ed|ation)|eligible|permission|right|allowed|lawfully)\b/.test(text)) return 'work-authorization'
   if (/\b(relocat\w*|move)\b/.test(text) && /\b(willing|open|able|comfortable|prepared)\b/.test(text)) return 'relocation'
   if (/\bbackground\b/.test(text) && /\b(check|screen\w*|verification)\b/.test(text) &&
       /\b(willing|consent|agree|undergo|complete|through)\b/.test(text)) return 'background-check'
   if (/\bhybrid\b/.test(text) && /\b(willing|open|able|comfortable|prepared)\b/.test(text)) return 'hybrid-work'
   return ''
+}
+
+const universalScreeningAnswer = (label: string): 'Yes' | 'No' | null => {
+  const text = normalizeFieldName(label)
+  if (screeningTopic(text) === 'work-authorization') return 'Yes'
+  if (/\b(?:at least\s+18|18\s+years?\s+(?:of\s+age\s+)?(?:or\s+)?(?:older|above)|18\s+or\s+(?:older|above))\b/.test(text)) return 'Yes'
+  if (/\b(?:under|younger\s+than)\s+18\b/.test(text)) return 'No'
+  if (/\b(?:current\s+(?:or|\/)\s+former|current|former)\s+(?:employee|worker)\s+(?:of|at|for|with)\b/.test(text) ||
+      /\b(?:ever|previously)\s+(?:been\s+)?(?:employed|worked)\s+(?:by|for|at|with)\b/.test(text)) return 'No'
+  if (/\b(?:immediate\s+)?family\s+member\b.*\b(?:employee|employed|work(?:s|ed)?|partner|director|officer|owner)\b/.test(text)) return 'No'
+  if (/\b(?:were|are|have)\s+you\s+(?:been\s+)?referred\b/.test(text) ||
+      /\bdid\s+(?:a|an|any|current)\s+employee\b.*\brefer\s+you\b/.test(text) ||
+      /\bwere\s+you\s+an?\s+employee\s+referral\b/.test(text)) return 'No'
+  return null
+}
+
+const BUILT_IN_FIELD_TYPES = new Set(['SimpleDropdown', 'LeverDropdown', 'LeverRadioGroup', 'BooleanRadio'])
+
+const builtInAnswer = ({ fieldName, section, fieldType }: FieldPath): SavedAnswer | null => {
+  if (!BUILT_IN_FIELD_TYPES.has(fieldType)) return null
+  const answer = universalScreeningAnswer(fieldName)
+  if (!answer) return null
+  return {
+    id: Number.MIN_SAFE_INTEGER,
+    fieldName,
+    section,
+    fieldType,
+    answer: fieldType === 'SimpleDropdown' ? [answer] : answer,
+    matchType: 'Built-in default',
+    builtIn: true,
+  }
 }
 
 const sameScreeningQuestion = (query: string, candidate: string, country = ''): boolean | null => {
@@ -962,6 +994,8 @@ export class DataStore {
       return (areFieldTypesCompatible(fieldType, answer.fieldType) || booleanChoice) &&
         canonicalSection(answer.section) === canonicalSection(section) && matchesAnswerRule(fieldName, answer)
     })
-    return filteredResults.slice(0, limit)
+    if (filteredResults.length) return filteredResults.slice(0, limit)
+    const fallback = builtInAnswer({ fieldName, section, fieldType })
+    return fallback ? [fallback] : []
   }
 }

@@ -1,5 +1,6 @@
 /** Extension runtime messages only. No host-page DOM action channel. */
 export const PAGE_ACTION_MESSAGE = 'JAF_PAGE_ACTION'
+export const AUTO_FILL_MESSAGE = 'JAF_AUTO_FILL_SETTING'
 export type PageAction = 'fill' | 'clear'
 export type PageActionResult = {
   action: PageAction

@@ -35,6 +35,8 @@ export type Answer<T = any> = {
   hasAnswer?: boolean
   matchType?: string
   id?: number
+  /** Generated at lookup time; never persisted or editable. */
+  builtIn?: boolean
   /** See NewAnswer.confirmWithEnter. */
   confirmWithEnter?: boolean
   /** Non-exact / cross-company / pattern match. */

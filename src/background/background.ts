@@ -13,6 +13,7 @@ import isEqual from 'lodash/isEqual'
 import { runTabAction } from '@src/shared/utils/pageActions'
 
 const FILL_MENU_ID = 'job-fill-page'
+const AUTO_FILL_KEY = 'autoFillRecognizedPages'
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: FILL_MENU_ID,
@@ -30,8 +31,8 @@ const answers = new DataStore('answers1010')
 // ponytail: one queue for this small local store; no cross-context snapshot writers.
 let operations: Promise<unknown> = Promise.resolve()
 const protectedStorage = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-const popupOperations = new Set(['getAll', 'history', 'addRecord', 'updateRecord', 'exportDb', 'importDb', 'cleanUp', 'getDocuments', 'setDocument'])
-const fieldOperations = new Set(['getAnswer', 'addAnswer', 'saveAnswer', 'updateAnswer', 'replaceAnswers', 'deleteAnswers', 'deleteAnswer', 'undoAnswer', 'redoAnswer', 'getDefaultDocument'])
+const popupOperations = new Set(['getAll', 'history', 'addRecord', 'updateRecord', 'exportDb', 'importDb', 'cleanUp', 'getDocuments', 'setDocument', 'getAutoFill', 'setAutoFill'])
+const fieldOperations = new Set(['getAnswer', 'addAnswer', 'saveAnswer', 'updateAnswer', 'replaceAnswers', 'deleteAnswers', 'deleteAnswer', 'undoAnswer', 'redoAnswer', 'getDefaultDocument', 'getAutoFill'])
 
 function recordOf(data: any) {
   const record = sanitizeImportedRecord(data)
@@ -46,6 +47,14 @@ function idOf(id: any): number {
 
 async function dispatch(operation: string, data: any) {
   await protectedStorage
+  if (operation === 'getAutoFill') {
+    return Boolean((await chrome.storage.local.get(AUTO_FILL_KEY))[AUTO_FILL_KEY])
+  }
+  if (operation === 'setAutoFill') {
+    if (typeof data !== 'boolean') throw new Error('Invalid auto-fill setting')
+    await chrome.storage.local.set({ [AUTO_FILL_KEY]: data })
+    return data
+  }
   if (!answers.loaded) {
     await migrate1010()
     await migrateEducation()

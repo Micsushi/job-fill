@@ -39,6 +39,17 @@ same manual action. On unrecognized forms, unlabeled fields and fields without a
 reliable saved match stay blank; unsupported controls still need manual entry.
 Neither action submits the form.
 
+Enable **Auto-fill all supported fields on recognized job pages** in the popup
+to fill each discovered field automatically. This opt-in mode replaces existing
+field values with saved answers; the manual **Fill page** action continues to
+preserve existing entries.
+
+Common yes/no screening questions have built-in defaults and do not need a
+saved answer for every employer: adult/18-or-older and work authorization are
+**Yes**; current/former employee, related-company family affiliation, and
+employee referral are **No**. A matching answer you explicitly save takes
+priority over these defaults.
+
 ## Transfer your saved setup
 
 The popup's **Export** button downloads one JSON backup containing every saved

@@ -82,7 +82,7 @@ export const useEditableAnswerState = (
 
   const init: EditableAnswerState['init'] = async () => {
     const originalAnswers = await backend.answer()
-    const editableAnswers = originalAnswers.map<EditableAnswer>((answer) =>
+    const editableAnswers = originalAnswers.filter(answer => !answer.builtIn).map<EditableAnswer>((answer) =>
       initAnswer(answer)
     )
     setAnswers(editableAnswers)

@@ -142,6 +142,11 @@ test('service worker serializes concurrent callers, protects storage, and persis
   assert.equal(memory.answers1010.store.length, 2)
   assert.equal(new Set(memory.answers1010.store.map(([id]) => id)).size, 2)
   assert.equal(access, 'TRUSTED_CONTEXTS')
+  const fieldSender = { id: chrome.runtime.id, url: 'https://jobs.example.test/apply' }
+  assert.equal((await send('getAutoFill', null, fieldSender)).data, false)
+  assert.equal((await send('setAutoFill', true, fieldSender)).ok, false)
+  assert.equal((await send('setAutoFill', true)).data, true)
+  assert.equal((await send('getAutoFill', null, fieldSender)).data, true)
   assert.equal((await send('getAll', null, { id: chrome.runtime.id, url: 'https://example.test/' })).ok, false)
   assert.equal((await send('deleteAnswer', 0, { id: 'other', url: sender.url })).ok, false)
   start() // simulated worker restart: same durable memory, no previous queue/state
@@ -245,6 +250,65 @@ test('bulk actions preserve corrections and count no-op outcomes honestly', asyn
   assert.equal(result.changed, 1)
   assert.equal(result.unchanged, 3)
   assert.equal(result.failed, 1)
+})
+
+test('opt-in automatic fill overwrites existing values', async () => {
+  let value = 'Existing application value'
+  const input = {
+    element: {},
+    userEdited: true,
+    currentValue: () => value,
+    fill: async () => { value = 'Saved answer' },
+    triggerReactUpdate: () => {},
+  }
+  const { runPageAction } = load('src/inject/pageActions.ts', {
+    './app/services/formFields/baseFormInput': { registeredInputs: () => [input] },
+  }, { document: { contains: () => true, querySelectorAll: () => [] } })
+  const result = await runPageAction('fill', { overwrite: true })
+  assert.equal(value, 'Saved answer')
+  assert.equal(result.changed, 1)
+  assert.equal(result.unchanged, 0)
+})
+
+test('recognized pages automatically fill each newly discovered field once', async () => {
+  const inputs = []
+  const fills = []
+  let discoveries = 0
+  let observe
+  const register = async () => {
+    discoveries++
+    if (discoveries <= 2) inputs.push({ id: discoveries, element: {} })
+  }
+  const idleRegister = async () => {}
+  const { startFields } = load('src/inject/inject.ts', {
+    './app/services/formFields/workday': { RegisterInputs: register },
+    './app/services/formFields/greenhouse': { RegisterInputs: idleRegister },
+    './app/services/formFields/greenhouseReact': { RegisterInputs: idleRegister },
+    './app/services/formFields/lever': { RegisterInputs: idleRegister },
+    './app/services/formFields/generic': { RegisterInputs: idleRegister },
+    './app/services/formFields/baseFormInput': { registeredInputs: () => inputs },
+    './pageActions': { runPageAction: async (action, options) => fills.push({ action, ...options }) },
+    './undoShortcut': { listenForUndoShortcut() {} },
+    '@src/shared/utils/debug': {},
+  }, {
+    document: { documentElement: {}, querySelector: () => null },
+    window: { location: { host: 'jobs.myworkdayjobs.com' } },
+    MutationObserver: class {
+      constructor(callback) { observe = callback }
+      observe() {}
+    },
+  })
+
+  await startFields(true)
+  assert.equal(fills.length, 1)
+  assert.equal(fills[0].overwrite, true)
+  assert.deepEqual(fills[0].inputs.map(input => input.id), [1])
+  observe()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(fills[1].inputs.map(input => input.id), [2])
+  observe()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(fills.length, 2)
 })
 
 module.exports = { load }

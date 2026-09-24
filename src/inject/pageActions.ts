@@ -1,6 +1,11 @@
 import { registeredInputs } from './app/services/formFields/baseFormInput'
 import { PageAction, PageActionResult } from '@src/shared/utils/pageActions'
 
+type PageActionOptions = {
+  overwrite?: boolean
+  inputs?: ReturnType<typeof registeredInputs>
+}
+
 export const hasValue = (value: any): boolean => {
   if (value === null || value === undefined || value === false) return false
   if (typeof value === 'string') return value.trim().length > 0
@@ -11,9 +16,9 @@ export const hasValue = (value: any): boolean => {
 
 let pending: Promise<unknown> = Promise.resolve()
 
-export const runPageAction = (action: PageAction): Promise<PageActionResult> => {
+export const runPageAction = (action: PageAction, options: PageActionOptions = {}): Promise<PageActionResult> => {
   const operation = pending.then(async () => {
-    const inputs = registeredInputs()
+    const inputs = options.inputs || registeredInputs()
     const unsupported = Array.from(document.querySelectorAll<HTMLElement>('input[type="password"], input[type="file"], [contenteditable="true"], [role="combobox"]')).filter(element =>
       !element.closest('[job-app-filler], .jaf-widget') && element.getBoundingClientRect().height > 0
     ).length
@@ -22,7 +27,7 @@ export const runPageAction = (action: PageAction): Promise<PageActionResult> => 
       try {
         if (!document.contains(input.element)) { result.unchanged++; continue }
         const before = input.currentValue()
-        if (action === 'fill' && (input.userEdited || hasValue(before))) {
+        if (action === 'fill' && !options.overwrite && (input.userEdited || hasValue(before))) {
           result.unchanged++
           continue
         }

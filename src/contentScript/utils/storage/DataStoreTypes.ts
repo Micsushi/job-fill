@@ -32,4 +32,6 @@ export type NewAnswer = {
 export type SavedAnswer = NewAnswer & {
   id: number
   matchType?: string
+  /** Generated at lookup time; never persisted or editable. */
+  builtIn?: boolean
 }

@@ -3,6 +3,8 @@ import { RegisterInputs as greenhouse } from './app/services/formFields/greenhou
 import { RegisterInputs as greenhouseReact } from './app/services/formFields/greenhouseReact'
 import { RegisterInputs as lever } from './app/services/formFields/lever'
 import { RegisterInputs as generic } from './app/services/formFields/generic'
+import { registeredInputs } from './app/services/formFields/baseFormInput'
+import { runPageAction } from './pageActions'
 import { listenForUndoShortcut } from './undoShortcut'
 import { debugEnabled, debugLog } from '@src/shared/utils/debug'
 
@@ -42,18 +44,35 @@ const getRegisterInput = (domain: string): InputSetup | undefined => {
 }
 
 let genericEnabled = false
+let autoFillEnabled = false
+const attempted = new WeakSet<object>()
 
-export const discoverFields = async (manual = false): Promise<void> => {
+export const discoverFields = async (manual = false): Promise<boolean> => {
   genericEnabled ||= manual
   const registrar = getRegisterInput(window.location.host)
   if (registrar) await registrar(document)
   if (genericEnabled) await generic(document)
+  return Boolean(registrar)
 }
 
-export const startFields = async () => {
+const discoverAndFill = async () => {
+  const recognized = await discoverFields()
+  if (!autoFillEnabled || !recognized) return
+  const inputs = registeredInputs().filter(input => !attempted.has(input.element))
+  inputs.forEach(input => attempted.add(input.element))
+  if (inputs.length) await runPageAction('fill', { overwrite: true, inputs })
+}
+
+export const setAutoFillEnabled = async (enabled: boolean) => {
+  autoFillEnabled = enabled
+  if (enabled) await discoverAndFill()
+}
+
+export const startFields = async (autoFill = false) => {
   listenForUndoShortcut()
-  await discoverFields()
-  const observer = new MutationObserver(() => { discoverFields().catch(() => {}) })
+  autoFillEnabled = autoFill
+  await discoverAndFill()
+  const observer = new MutationObserver(() => { discoverAndFill().catch(() => {}) })
   // Greenhouse hydration can replace body itself, detaching a body observer.
   observer.observe(document.documentElement, { childList: true, subtree: true })
 }

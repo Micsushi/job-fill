@@ -30,6 +30,8 @@ npx --package @playwright/cli playwright-cli --session job-fill-security run-cod
 npx --package @playwright/cli playwright-cli --session job-fill-security run-code --filename tests/browser-classic-remaining.js
 npx --package @playwright/cli playwright-cli --session job-fill-security run-code --filename tests/browser-lifecycle.js
 npx --package @playwright/cli playwright-cli --session job-fill-security run-code --filename tests/browser-placeholder.js
+npx --package @playwright/cli playwright-cli --session job-fill-security run-code --filename tests/browser-autofill.js
+npx --package @playwright/cli playwright-cli --session job-fill-security run-code --filename tests/browser-screening-defaults.js
 npx --package @playwright/cli playwright-cli --session job-fill-security close
 ```
 
@@ -61,8 +63,13 @@ again without changing prior entries. These scripts are standalone CLI fixtures.
 The generic, controls and matrix suites include an unavailable first dropdown
 choice followed by a valid saved backup. Storage failure fixtures reject both
 the mirrored write and its primary-only retry before checking draft preservation.
+The auto-fill fixture checks the popup preference, replacement of existing
+values, newly discovered fields, later manual edits, and the no-submit boundary.
+The screening-default fixture checks built-in answers on Workday dropdowns and
+radio groups, verifies unrelated compliance questions stay blank, and confirms
+that no answer records are created.
 
-Run `node --test tests/fill-race.cjs tests/matching.cjs` for storage, matching, cancellation and targeted manual injection checks. There are 13 distinct checks; the two entrypoints repeat eight shared tests (21 passing executions).
+Run `node --test tests/fill-race.cjs tests/matching.cjs` for storage, matching, cancellation and targeted manual injection checks. There are 18 distinct checks; the two entrypoints repeat ten shared tests (28 passing executions).
 
 After the ATS suites, run `browser-generic.js`, `browser-matching-ui.js` and `browser-integrated-workday.js` through the same CLI. The generic fixture follows an ordinary employer link, verifies no discovery or fill before invocation (including resize), invokes the actual popup Fill handler, preserves manual entries/edit-then-clear, fills dynamically inserted fields only on demand, reports unsupported controls, clears native controls and never submits. It uses plain markup on a permitted host, not a modified production manifest. Matching UI coverage includes validation, failed-write draft retention, retry, independent answer drafts, truthful saved status and undo. Workday repeats use the exact saved section labels, including case; cross-vendor section normalization is not implied.
 

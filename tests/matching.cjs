@@ -59,16 +59,16 @@ test('screening answers follow intent and country without swapping legal questio
   assert.deepEqual(search('Are you legally authorized to work in Canada?'), ['Yes'])
   assert.deepEqual(search('Do you need employer sponsorship to work in Canada?'), ['No'])
   assert.deepEqual(search('Are you open to relocating for this role?'), ['Yes'])
-  assert.deepEqual(search('Are you legally entitled to work in the United States?'), [])
-  assert.deepEqual(search('Are you legally authorized to work in Germany?'), [])
-  assert.deepEqual(search('Are you legally entitled to work in the country you are applying for?', 'LeverRadioGroup'), [])
+  assert.deepEqual(search('Are you legally entitled to work in the United States?'), ['Yes'])
+  assert.deepEqual(search('Are you legally authorized to work in Germany?'), ['Yes'])
+  assert.deepEqual(search('Are you legally entitled to work in the country you are applying for?', 'LeverRadioGroup'), ['Yes'])
   assert.deepEqual(search('Can you work without sponsorship in Canada?'), [])
   assert.deepEqual(search('Are you willing to move to Toronto?'), [])
   assert.deepEqual(search('Do you consent to a background check?'), [])
   assert.deepEqual(search('Are you legally authorized to work in Canada?', 'TextInput'), [])
   store.add({ fieldName: 'Do you have the right to work in Germany?', fieldType: 'BooleanRadio', section: '', answer: 'No' })
   assert.deepEqual(search('Are you legally authorized to work in Germany?'), ['No'])
-  assert.deepEqual(search('Are you legally authorized to work in France?'), [])
+  assert.deepEqual(search('Are you legally authorized to work in France?'), ['Yes'])
   store.add({ fieldName: 'Are you willing to go through a background check?', fieldType: 'LeverRadioGroup', section: '', answer: 'Yes' })
   store.add({ fieldName: 'Are you comfortable working hybrid 2-3 days a week?', fieldType: 'LeverRadioGroup', section: '', answer: 'Yes' })
   assert.deepEqual(search('Do you consent to background screening?'), ['Yes'])
@@ -76,7 +76,33 @@ test('screening answers follow intent and country without swapping legal questio
   assert.deepEqual(search('Are you comfortable working hybrid 5 days a week?'), [])
   assert.deepEqual(search('Have you completed a background check?'), [])
   store.add({ fieldName: 'Are you eligible to work in the country of this position?', fieldType: 'BooleanRadio', section: '', answer: 'Yes' })
-  assert.deepEqual(search('Do you have the right to work in the country where you applied?'), [])
+  assert.deepEqual(search('Do you have the right to work in the country where you applied?'), ['Yes'])
+})
+
+test('built-in screening defaults cover universal answers without touching unrelated compliance', () => {
+  const { DataStore } = load('src/contentScript/utils/storage/DataStore.ts', {
+    '@src/shared/utils/storage/PermanentDb': { saveToPermanentDb: async () => true, loadFromPermanentDb: async () => null },
+  })
+  const store = new DataStore('defaults'); store.loaded = true
+  const search = (fieldName, fieldType = 'SimpleDropdown') => store.search({ fieldName, fieldType, section: '' })
+  const answer = (fieldName, fieldType) => JSON.parse(JSON.stringify(search(fieldName, fieldType)[0]?.answer))
+
+  assert.deepEqual(answer("As of today's date, are you 18 years of age or older?"), ['Yes'])
+  assert.deepEqual(answer('Are you under 18 years of age?'), ['No'])
+  assert.deepEqual(answer('Are you a current or former employee of Ernst & Young?'), ['No'])
+  assert.deepEqual(answer('Have you ever worked for Example Company?', 'BooleanRadio'), 'No')
+  assert.deepEqual(answer('Are you an immediate family member of a partner at Example Company?'), ['No'])
+  assert.deepEqual(answer('Were you referred by a current employee?'), ['No'])
+  assert.deepEqual(answer('Are you legally allowed to work in Canada?'), ['Yes'])
+  assert.deepEqual(answer('Do you have authorization to work in the United States?', 'LeverRadioGroup'), 'Yes')
+  assert.equal(search('Do you require employer sponsorship to work in Canada?').length, 0)
+  assert.equal(search('Are you aware of a non-competition agreement?').length, 0)
+  assert.equal(search('Do you own intellectual property rights?').length, 0)
+  assert.equal(search('Current employer name', 'TextInput').length, 0)
+
+  store.add({ fieldName: 'Are you a current or former employee of Example Company?', fieldType: 'SimpleDropdown', section: '', answer: ['Yes'] })
+  assert.deepEqual(answer('Are you a current or former employee of Example Company?'), ['Yes'], 'Explicit saved answers must override defaults')
+  assert.equal(store.getAll().length, 1, 'Built-in defaults must not be stored')
 })
 
 test('a full-name field never borrows a first, last, or preferred name', () => {

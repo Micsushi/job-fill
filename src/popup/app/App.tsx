@@ -3,6 +3,7 @@ import './popup.css'
 import {
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
@@ -38,6 +39,7 @@ import {
 } from '@src/shared/utils/storage/defaultDocuments'
 import { fileToLocalStorage } from '@src/shared/utils/file'
 import {
+  AUTO_FILL_MESSAGE,
   runTabAction,
   describePageResult,
 } from '@src/shared/utils/pageActions'
@@ -75,7 +77,26 @@ export const App: FC<{}> = () => {
   const [undoLabel, setUndoLabel] = useState<string | null>(null)
   const [redoLabel, setRedoLabel] = useState<string | null>(null)
   const [pageBusy, setPageBusy] = useState(false)
-  const [pageStatus, setPageStatus] = useState('Fill uses saved answers and keeps existing entries. Review the form before submitting.')
+  const [pageStatus, setPageStatus] = useState('Manual fill keeps existing entries. Review the form before submitting.')
+  const [autoFill, setAutoFill] = useState(false)
+  const [autoFillReady, setAutoFillReady] = useState(false)
+
+  const handleAutoFillChange = async (enabled: boolean) => {
+    setAutoFill(enabled)
+    setAutoFillReady(false)
+    try {
+      await storeRequest('setAutoFill', enabled)
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+      if (tab?.id !== undefined) {
+        await chrome.tabs.sendMessage(tab.id, { type: AUTO_FILL_MESSAGE, enabled }).catch(() => {})
+      }
+    } catch {
+      setAutoFill(!enabled)
+      showNotify('Could not save the auto-fill setting. Try again.')
+    } finally {
+      setAutoFillReady(true)
+    }
+  }
 
   /**
    * Page wide fill/clear. Lives here rather than as an on-page toolbar so we
@@ -209,6 +230,10 @@ export const App: FC<{}> = () => {
   useEffect(() => {
     refreshCount().then(refreshHistory)
     refreshDocuments()
+    storeRequest<boolean>('getAutoFill')
+      .then(setAutoFill)
+      .catch(() => showNotify('Could not load the auto-fill setting.'))
+      .finally(() => setAutoFillReady(true))
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       const listener = (changes: any, area: string) => {
         if (area === 'local' && changes.answers1010) {
@@ -331,6 +356,20 @@ export const App: FC<{}> = () => {
               Clear page
             </Button>
           </Stack>
+
+          <FormControlLabel
+            sx={{ m: 0, alignItems: 'flex-start', '& .MuiFormControlLabel-label': { fontSize: 13, lineHeight: 1.35 } }}
+            control={
+              <Checkbox
+                size="small"
+                checked={autoFill}
+                disabled={!autoFillReady}
+                onChange={event => handleAutoFillChange(event.target.checked)}
+                sx={{ py: 0, pl: 0, pr: 1 }}
+              />
+            }
+            label="Auto-fill all supported fields on recognized job pages, replacing existing values"
+          />
 
           {/* Saved answers */}
           <Typography role="status" aria-live="polite" sx={{ fontSize: 12, color: 'text.secondary' }}>{pageStatus}</Typography>
