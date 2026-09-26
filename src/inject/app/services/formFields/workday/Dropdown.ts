@@ -7,12 +7,11 @@ import {
 } from '@src/shared/utils/getElements'
 import { scrollBack } from '@src/shared/utils/scroll'
 import { Answer } from '@src/shared/utils/types'
-import { addCharacterMutationObserver, controlEvents } from '../utils'
+import { addCharacterMutationObserver } from '../utils'
 import { WorkdayBaseInput } from './WorkdayBaseInput'
 import { AnswerValueBackupStrings } from '../../../MoreInfoPopup/AnswerDisplay/AnswerValueDisplay/AnswerValueBackupStrings'
 
 import stringMatch from '@src/shared/utils/stringMatch'
-import { lowerText } from '@src/shared/utils/xpath'
 import { xpaths } from './xpaths'
 import { answerValueInitList } from '../../../hooks/answerValueInit'
 import { EditableAnswer } from '../../../hooks/useEditableAnswerState'
@@ -100,9 +99,11 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
     return false
   }
 
-  answerElementXpath(answer: string): string {
-    const XPATH = `.//div[${lowerText()}="${answer.toLowerCase()}"]/parent::li`
-    return XPATH
+  answerElement(dropdown: HTMLElement, answer: string): HTMLElement | undefined {
+    const matches = (option: HTMLElement) =>
+      option.innerText.trim().toLowerCase() === answer.trim().toLowerCase()
+    return getElements(dropdown, ".//*[@role='option']").find(matches)
+      || getElements(dropdown, './/li').find(matches)
   }
 
   async clear(): Promise<void> {
@@ -110,7 +111,7 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
     this.openDropdown()
     try {
       const dropdown = await this.dropdownElement()
-      const placeholder = dropdown && getElements(dropdown, './/li').find(option => option.innerText.trim().toLowerCase() === 'select one')
+      const placeholder = dropdown && this.answerElement(dropdown, 'select one')
       if (!placeholder) throw new Error('This dropdown has no empty option')
       placeholder.click()
       this.triggerReactUpdate()
@@ -142,13 +143,10 @@ export class Dropdown extends WorkdayBaseInput<string[] | null> {
           if (dropdownElement) {
             while (answerList.length > 0) {
               const answer = answerList.shift()
-              const XPATH = this.answerElementXpath(answer)
-              const answerElement = getElement(dropdownElement, XPATH)
+              const answerElement = this.answerElement(dropdownElement, answer)
 
               if (answerElement) {
-                controlEvents(answerElement).onClick({
-                  preventDefault: () => {},
-                })
+                answerElement.click()
                 this.closeDropdown()
                 return
               }
