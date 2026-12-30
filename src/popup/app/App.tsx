@@ -1,4 +1,4 @@
-import React, { FC, useState, useEffect } from 'react'
+import React, { FC, useState, useEffect, useRef } from 'react'
 import './popup.css'
 import {
   Box,
@@ -76,6 +76,7 @@ export const App: FC<{}> = () => {
   const [documents, setDocuments] = useState<DefaultDocuments>({})
   const [undoLabel, setUndoLabel] = useState<string | null>(null)
   const [redoLabel, setRedoLabel] = useState<string | null>(null)
+  const pageActionPending = useRef(false)
   const [pageBusy, setPageBusy] = useState(false)
   const [pageStatus, setPageStatus] = useState('Manual fill keeps existing entries. Review the form before submitting.')
   const [autoFill, setAutoFill] = useState(false)
@@ -103,17 +104,23 @@ export const App: FC<{}> = () => {
    * never paint anything over the job site itself.
    */
   const sendPageAction = async (action: 'fill' | 'clear') => {
-    if (pageBusy) return
+    if (pageActionPending.current) return
     if (action === 'clear' && !window.confirm('Clear every field Job Fill manages on this page? Saved answers stay safe. Saved-answer undo cannot restore cleared page fields.')) return
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-    if (tab?.id === undefined) return
+
+    pageActionPending.current = true
     setPageBusy(true)
     setPageStatus(action === 'fill' ? 'Finding and filling empty fields...' : 'Clearing page...')
     try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+      if (tab?.id === undefined) {
+        setPageStatus('No active tab found. Open the application page and try again.')
+        return
+      }
       setPageStatus(describePageResult(await runTabAction(tab.id, action)))
     } catch {
       setPageStatus('Could not complete the action. Open or reload the application page and try again.')
     } finally {
+      pageActionPending.current = false
       setPageBusy(false)
     }
   }
@@ -335,13 +342,24 @@ export const App: FC<{}> = () => {
       <Box component="main" sx={{ px: 2, py: 2 }}>
         <Stack spacing={2}>
           {/* The two things this popup exists to do. */}
-          <Stack direction="row" spacing={1}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              '& button[aria-disabled="true"], & button[aria-disabled="true"]:hover': {
+                color: 'action.disabled',
+                backgroundColor: 'action.disabledBackground',
+                borderColor: 'transparent',
+                cursor: 'not-allowed',
+              },
+            }}
+          >
             <Button
               variant="contained"
               disableElevation
               startIcon={<AutoFixHighIcon />}
               onClick={() => sendPageAction('fill')}
-              disabled={pageBusy}
+              aria-disabled={pageBusy}
               sx={{ flex: 1, textTransform: 'none', fontWeight: 600 }}
             >
               Fill page
@@ -350,7 +368,7 @@ export const App: FC<{}> = () => {
               variant="outlined"
               startIcon={<ClearIcon />}
               onClick={() => sendPageAction('clear')}
-              disabled={pageBusy}
+              aria-disabled={pageBusy}
               sx={{ flex: 1, textTransform: 'none', fontWeight: 600 }}
             >
               Clear page
